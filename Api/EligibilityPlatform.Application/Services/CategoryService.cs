@@ -1,16 +1,16 @@
 ﻿using System.ComponentModel;
 using System.Linq;
-using AutoMapper;
-using EligibilityPlatform.Application.Services.Inteface;
-using EligibilityPlatform.Application.UnitOfWork;
-using EligibilityPlatform.Domain.Entities;
-using EligibilityPlatform.Domain.Models;
+using MapsterMapper;
+using MEligibilityPlatform.Application.Services.Interface;
+using MEligibilityPlatform.Application.UnitOfWork;
+using MEligibilityPlatform.Domain.Entities;
+using MEligibilityPlatform.Domain.Models;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using OfficeOpenXml;
 using LicenseContext = OfficeOpenXml.LicenseContext;
 
-namespace EligibilityPlatform.Application.Services
+namespace MEligibilityPlatform.Application.Services
 {
     /// <summary>
     /// Service class for managing categories.
@@ -21,21 +21,26 @@ namespace EligibilityPlatform.Application.Services
     /// <param name="uow">The unit of work instance.</param>
     /// <param name="mapper">The AutoMapper instance.</param>
     /// <param name="entityService">The entity service instance.</param>
-    public class CategoryService(IUnitOfWork uow, IMapper mapper, IEntityService entityService) : ICategoryService
+    public class CategoryService(IUnitOfWork uow, IMapper mapper, IExportService exportService) : ICategoryService
     {
         private readonly IUnitOfWork _uow = uow;
         private readonly IMapper _mapper = mapper;
-        private readonly IEntityService _entityService = entityService;
+        //private readonly IEntityService _entityService = entityService;
 
         /// <summary>
         /// Retrieves all categories from the database for a specific entity.
         /// </summary>
-        /// <param name="entityId">The entity ID.</param>
+        /// <param name="tenantId">The entity ID.</param>
         /// <returns>List of CategoryListModel objects.</returns>
-        public List<CategoryListModel> GetAll(int entityId)
+        /// <summary>
+        /// Retrieves all categories from the database for a specific entity.
+        /// </summary>
+        /// <param name="tenantId">The entity ID.</param>
+        /// <returns>List of CategoryListModel objects.</returns>
+        public async Task<List<CategoryListModel>> GetAll(int tenantId)
         {
             // Queries categories filtered by entity ID and converts to list
-            var categories = _uow.CategoryRepository.Query().Where(w => w.EntityId == entityId).ToList();
+            var categories = await _uow.CategoryRepository.Query().Where(w => w.TenantId == tenantId).ToListAsync();
             // Maps category entities to CategoryListModel objects
             return _mapper.Map<List<CategoryListModel>>(categories);
         }
@@ -43,13 +48,13 @@ namespace EligibilityPlatform.Application.Services
         /// <summary>
         /// Retrieves a category by its unique identifier for a specific entity.
         /// </summary>
-        /// <param name="entityId">The entity ID.</param>
+        /// <param name="tenantId">The entity ID.</param>
         /// <param name="id">The category ID.</param>
         /// <returns>A CategoryModel object.</returns>
-        public CategoryListModel GetById(int entityId, int id)
+        public CategoryListModel GetById(int tenantId, int id)
         {
             // Finds the first category matching both entity ID and category ID
-            var category = _uow.CategoryRepository.Query().First(f => f.EntityId == entityId && f.CategoryId == id);
+            var category = _uow.CategoryRepository.Query().First(f => f.TenantId == tenantId && f.CategoryId == id);
             // Maps the category entity to CategoryListModel object
             return _mapper.Map<CategoryListModel>(category);
         }
@@ -61,7 +66,7 @@ namespace EligibilityPlatform.Application.Services
         public async Task Add(CategoryCreateUpdateModel category)
         {
             var productName = _uow.CategoryRepository.Query()
-         .Any(f => f.EntityId == category.EntityId && f.CategoryName == category.CategoryName);
+         .Any(f => f.TenantId == category.TenantId && f.CategoryName == category.CategoryName);
 
             // Throws an exception if the code already exists.
             if (productName)
@@ -87,7 +92,7 @@ namespace EligibilityPlatform.Application.Services
         public async Task Update(CategoryUpdateModel category)
         {
             var productName = _uow.CategoryRepository.Query()
-    .Any(f => f.EntityId == category.EntityId && f.CategoryName == category.CategoryName && category.CategoryId != f.CategoryId);
+    .Any(f => f.TenantId == category.TenantId && f.CategoryName == category.CategoryName && category.CategoryId != f.CategoryId);
 
             // Throws an exception if the code already exists.
             if (productName)
@@ -109,12 +114,12 @@ namespace EligibilityPlatform.Application.Services
         /// <summary>
         /// Removes a category from the database by ID for a specific entity.
         /// </summary>
-        /// <param name="entityId">The entity ID.</param>
+        /// <param name="tenantId">The entity ID.</param>
         /// <param name="id">The category ID.</param>
-        public async Task<string> Remove(int entityId, int id)
+        public async Task<string> Remove(int tenantId, int id)
         {
             // Finds the category matching both entity ID and category ID
-            var item = _uow.CategoryRepository.Query().First(f => f.EntityId == entityId && f.CategoryId == id);
+            var item = _uow.CategoryRepository.Query().First(f => f.TenantId == tenantId && f.CategoryId == id);
             var existingProduct = _uow.ProductRepository.Query().Any(p => p.CategoryId == id);
             string message = "";
             if (existingProduct)
@@ -136,9 +141,9 @@ namespace EligibilityPlatform.Application.Services
         /// <summary>
         /// Removes multiple categories from the database for a specific entity.
         /// </summary>
-        /// <param name="entityId">The entity ID.</param>
+        /// <param name="tenantId">The entity ID.</param>
         /// <param name="ids">List of category IDs to remove.</param>
-        public async Task<string> RemoveMultiple(int entityId, List<int> ids)
+        public async Task<string> RemoveMultiple(int tenantId, List<int> ids)
         {
             var resultMessage = "";
             var notDeletedCategories = new HashSet<string>();  // names not deleted
@@ -147,13 +152,13 @@ namespace EligibilityPlatform.Application.Services
             try
             {
                 var products = _uow.ProductRepository.Query()
-                                                     .Where(p => p.EntityId == entityId)
+                                                     .Where(p => p.TenantId == tenantId)
                                                      .ToList();
 
                 foreach (var id in ids)
                 {
                     var category = _uow.CategoryRepository.Query()
-                                    .FirstOrDefault(c => c.EntityId == entityId && c.CategoryId == id);
+                                    .FirstOrDefault(c => c.TenantId == tenantId && c.CategoryId == id);
 
                     if (category == null)
                         continue;
@@ -177,19 +182,19 @@ namespace EligibilityPlatform.Application.Services
 
                 if (notDeletedCategories.Count > 0)
                 {
-                    var msg = $"Cannot delete from Product because it is referenced by one or more Streams.: {string.Join(", ", notDeletedCategories)}.";
+                    var msg = $"Cannot delete from Category because it is referenced by one or more Streams.: {string.Join(", ", notDeletedCategories)}.";
                     resultMessage += msg;
                 }
 
                 if (deletedCategoryIds.Count > 0)
                 {
-                    var msg = $"{deletedCategoryIds.Count} Product deleted successfully.";
+                    var msg = $"{deletedCategoryIds.Count} Categories deleted successfully.";
                     resultMessage += " " + msg;
                 }
 
                 if (deletedCategoryIds.Count == 0 && notDeletedCategories.Count == 0)
                 {
-                    resultMessage = "No Products were deleted.";
+                    resultMessage = "No Categories were deleted.";
                 }
             }
             catch (Exception ex)
@@ -201,84 +206,42 @@ namespace EligibilityPlatform.Application.Services
         }
 
 
+        private readonly IExportService _exportService = exportService;
+
         /// <summary>
-        /// Exports selected categories to an Excel file for a specific entity.
+        /// Exports categories based on standardized selection or filters.
         /// </summary>
-        /// <param name="entityId">The entity ID.</param>
-        /// <param name="selectedCategoryIds">List of category IDs to export.</param>
-        /// <returns>A Stream containing the Excel file.</returns>
-        public async Task<Stream> ExportCategory(int entityId, List<int> selectedCategoryIds)
+        public async Task<Stream> ExportCategory(int tenantId, ExportRequestModel request)
         {
-            // Creates a query joining categories with entities
-            var categories = from category in _uow.CategoryRepository.Query()
-                             join entity in _uow.EntityRepository.Query()
-                             on category.EntityId equals entity.EntityId
-                             where entity.EntityId == entityId
-                             select new CategoryCsvModel
-                             {
-                                 CategoryId = category.CategoryId,
-                                 CategoryName = category.CategoryName,
-                                 CatDescription = category.CatDescription,
-                                 EntityId = category.EntityId,
-                                 EntityName = entity.EntityName
-                             };
+            var query = _uow.CategoryRepository.Query().Where(x => x.TenantId == tenantId);
 
-            // If selected category IDs are provided, filter the query
-            if (selectedCategoryIds != null && selectedCategoryIds.Count > 0)
+            // Apply standardized Export logic: Selected -> Filtered -> All
+            if (request.HasSelection)
             {
-                categories = categories.Where(query => selectedCategoryIds.Contains(query.CategoryId));
+                query = query.Where(q => request.SelectedIds!.Contains(q.CategoryId));
+            }
+            else if (!string.IsNullOrWhiteSpace(request.SearchTerm))
+            {
+                string search = request.SearchTerm.ToLower();
+                query = query.Where(q =>
+                    (q.CategoryName != null && q.CategoryName.ToLower().Contains(search)) ||
+                    (q.CatDescription != null && q.CatDescription.ToLower().Contains(search))
+                );
             }
 
-            // Executes the query and gets the results as a list
-            var categorys = await categories.ToListAsync();
-            // Maps the results to CategoryCsvModel objects
-            var models = _mapper.Map<List<CategoryCsvModel>>(categorys);
+            var categorys = await query.ToListAsync();
+            var data = _mapper.Map<List<CategoryCsvModel>>(categorys);
 
-            // Sets the EPPlus license context to non-commercial
-            ExcelPackage.LicenseContext = LicenseContext.NonCommercial;
-            // Creates a new Excel package
-            using var package = new ExcelPackage();
-            // Adds a new worksheet named "Category"
-            var worksheet = package.Workbook.Worksheets.Add("Category");
-
-            // Gets the properties of CategoryCsvModel for column headers
-            var properties = typeof(CategoryCsvModel).GetProperties();
-            // Sets column headers in the first row
-            for (int col = 0; col < properties.Length; col++)
-            {
-                worksheet.Cells[1, col + 1].Value = properties[col].Name;
-            }
-
-            // Populates the worksheet with data
-            for (int row = 0; row < models.Count; row++)
-            {
-                for (int col = 0; col < properties.Length; col++)
-                {
-                    worksheet.Cells[row + 2, col + 1].Value = properties[col].GetValue(models[row]);
-                }
-            }
-
-            // Auto-fits all columns to content
-            worksheet.Cells.AutoFitColumns();
-
-            // Creates a memory stream to hold the Excel file
-            var memoryStream = new MemoryStream();
-            // Saves the Excel package to the memory stream
-            package.SaveAs(memoryStream);
-            // Resets the stream position to the beginning
-            memoryStream.Position = 0;
-            // Returns the memory stream containing the Excel file
-            return memoryStream;
+            return await _exportService.ExportToExcel(data, "Categories", ["EntityName", "TenantId"]);
         }
 
-        /// <summary>
         /// Imports categories from an uploaded Excel file for a specific entity.
         /// </summary>
-        /// <param name="entityId">The entity ID.</param>
+        /// <param name="tenantId">The entity ID.</param>
         /// <param name="fileStream">The file stream containing category data.</param>
         /// <param name="createdBy">User who performed the import.</param>
         /// <returns>A message indicating the result of the import.</returns>
-        public async Task<string> ImportCategory(int entityId, Stream fileStream, string createdBy)
+        public async Task<string> ImportCategory(int tenantId, Stream fileStream, string createdBy)
         {
             // Sets the EPPlus license context to non-commercial
             ExcelPackage.LicenseContext = LicenseContext.NonCommercial;
@@ -313,11 +276,9 @@ namespace EligibilityPlatform.Application.Services
                     var CategoryName = worksheet.Cells[row, 1].Text;
                     // Gets category description from column 2
                     var CatDescription = worksheet.Cells[row, 2].Text;
-                    // Gets entity ID from column 4
-                    var EntityId = worksheet.Cells[row, 4].Text;
 
                     // Validates required fields are present and valid
-                    if (string.IsNullOrWhiteSpace(CategoryName) || string.IsNullOrWhiteSpace(CatDescription) || !int.TryParse(EntityId, out _))
+                    if (string.IsNullOrWhiteSpace(CategoryName))
                     {
                         // Increments skipped records count
                         skippedRecordsCount++;
@@ -330,7 +291,7 @@ namespace EligibilityPlatform.Application.Services
                     {
                         CategoryName = CategoryName,
                         CatDescription = CatDescription,
-                        EntityId = int.Parse(EntityId),
+                        TenantId = tenantId,
                         CreatedBy = createdBy
                     };
                     // Adds the model to the list
@@ -347,7 +308,7 @@ namespace EligibilityPlatform.Application.Services
                 foreach (var model in models)
                 {
                     // Checks if a category with same name and entity ID already exists
-                    var existingEntity = await _uow.CategoryRepository.Query().AnyAsync(p => p.CategoryName == model.CategoryName && p.EntityId == model.EntityId);
+                    var existingEntity = await _uow.CategoryRepository.Query().AnyAsync(p => p.CategoryName == model.CategoryName && p.TenantId == model.TenantId);
                     if (existingEntity)
                     {
                         // Increments duplicate records count
@@ -360,8 +321,6 @@ namespace EligibilityPlatform.Application.Services
                     model.UpdatedByDateTime = DateTime.UtcNow;
                     // Sets creation timestamp to current UTC time
                     model.CreatedByDateTime = DateTime.UtcNow;
-                    // Sets update timestamp again (duplicate line)
-                    model.UpdatedByDateTime = DateTime.UtcNow;
                     // Marks the record as imported
                     model.IsImport = true;
                     // Adds the mapped category entity to repository
@@ -374,23 +333,15 @@ namespace EligibilityPlatform.Application.Services
                 await _uow.CompleteAsync();
 
                 // Builds result message based on import results
-                if (insertedRecordsCount > 0)
-                {
-                    resultMessage = $"{insertedRecordsCount} Category Inserted Successfully.";
-                }
-                if (skippedRecordsCount > 0)
-                {
-                    resultMessage += $" {skippedRecordsCount} records were not inserted because of missing required field.";
-                }
-                if (dublicatedRecordsCount > 0)
-                {
-                    resultMessage += $" {dublicatedRecordsCount} record with the same CategoryName and EntityId already exists.";
-                }
+                resultMessage = $"{insertedRecordsCount} {GlobalcConstants.Created} " +
+                               $"{dublicatedRecordsCount} duplicates skipped, " +
+                               $"{skippedRecordsCount} invalid rows skipped.";
+
             }
             catch (Exception ex)
             {
                 // Handles any exceptions during import
-                resultMessage = "Error On Category Page " + ex.Message;
+                resultMessage = $"{GlobalcConstants.GeneralError} Error: {ex.Message}";
             }
 
             // Returns the result message
@@ -404,6 +355,9 @@ namespace EligibilityPlatform.Application.Services
         /// <returns>The number of data rows in the worksheet.</returns>
         private static int GetRowCount(ExcelWorksheet worksheet)
         {
+            if (worksheet == null || worksheet.Dimension == null)
+                return 0;
+
             // Gets the last row number in the worksheet
             int lastRow = worksheet.Dimension.End.Row;
             // Initializes row count
@@ -434,10 +388,10 @@ namespace EligibilityPlatform.Application.Services
         /// Generates an Excel template for category import.
         /// </summary>
         /// <returns>A byte array containing the template file.</returns>
-        public async Task<byte[]> DownloadTemplate()
+        public async Task<byte[]> DownloadTemplate(int tenantId)
         {
             // Gets all entities from the entity service
-            List<EntityModel> entities = _entityService.GetAll();
+            //List<EntityModel> entities = _entityService.GetAll();
 
             // Sets the EPPlus license context to non-commercial
             ExcelPackage.LicenseContext = LicenseContext.NonCommercial;
@@ -447,7 +401,7 @@ namespace EligibilityPlatform.Application.Services
             var sheet = package.Workbook.Worksheets.Add("Category");
 
             // Defines column headers
-            string[] headers = ["CategoryName*", "CatDescription*", "EntityName*", "EntityId*", "Field Description"];
+            string[] headers = ["CategoryName*", "CatDescription", "Field Description"];
             // Sets headers in the first row
             for (int i = 0; i < headers.Length; i++)
             {
@@ -455,29 +409,14 @@ namespace EligibilityPlatform.Application.Services
             }
 
             // Adds description for required fields in row 2, column 5
-            sheet.Cells[2, 5].Value = "* Fields marked with an asterisk are required.";
+            sheet.Cells[2, 3].Value = "* Fields marked with an asterisk are required.";
             // Makes the text bold
-            sheet.Cells[2, 5].Style.Font.Bold = true;
+            sheet.Cells[2, 3].Style.Font.Bold = true;
             // Sets the text color to red
-            sheet.Cells[2, 5].Style.Font.Color.SetColor(System.Drawing.Color.Red);
+            sheet.Cells[2, 3].Style.Font.Color.SetColor(System.Drawing.Color.Red);
 
-            // Sets header for entity name reference data in column 10
-            sheet.Cells[1, 10].Value = "EntityName";
-            // Sets header for entity ID reference data in column 11
-            sheet.Cells[1, 11].Value = "EntityId";
+            // Hides column 4 (TenantId) from view
 
-            // Populates column 10 with entity names
-            PopulateColumn(sheet, [.. entities.Select(e => e.EntityName ?? "")], 10);
-            // Populates column 11 with entity IDs
-            PopulateColumn(sheet, [.. entities.Select(e => e.EntityId.ToString())], 11);
-
-            // Applies dropdown validation to column C using data from column 10
-            ApplyDropdown(sheet, "EntityNameRange", "C", 10, 100);
-            // Adds formula to column D to lookup entity ID based on entity name
-            AddFormula(sheet, "D", "C", 10, 11, 100);
-
-            // Hides column 4 (EntityId) from view
-            sheet.Column(4).Hidden = true;
 
             // Auto-fits all columns to content
             sheet.Cells[sheet.Dimension.Address].AutoFitColumns();

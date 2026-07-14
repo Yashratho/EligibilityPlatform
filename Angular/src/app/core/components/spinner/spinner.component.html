@@ -1,7 +1,7 @@
-<!-- Full-page Loader -->
-<div *ngIf="isLoading || isDownloading || isUploading" class="overlay">
-    <div class="loader-content">
-        <mat-spinner diameter="50"></mat-spinner>
-        <p>{{ message }}</p>
+<!-- Full-page Premium Loader -->
+<div *ngIf="isLoading || isDownloading || isUploading" class="overlay" [class.local]="isLocal">
+    <div class="loader-container">
+        <div class="elegant-spinner"></div>
+        <div class="loader-text">{{ message | translate }}</div>
     </div>
-  </div>
+</div>

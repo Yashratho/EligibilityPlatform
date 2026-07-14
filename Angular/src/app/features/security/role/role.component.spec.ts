@@ -10,7 +10,7 @@ describe('RoleComponent', () => {
     await TestBed.configureTestingModule({
       declarations: [RoleComponent]
     })
-    .compileComponents();
+      .compileComponents();
 
     fixture = TestBed.createComponent(RoleComponent);
     component = fixture.componentInstance;

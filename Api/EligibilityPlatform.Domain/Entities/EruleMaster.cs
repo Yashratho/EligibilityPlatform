@@ -1,9 +1,9 @@
 ﻿using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 
-namespace EligibilityPlatform.Domain.Entities
+namespace MEligibilityPlatform.Domain.Entities
 {
-    public class EruleMaster
+    public class EruleMaster : ITenantEntity
     {
         public int Id { get; set; }
 
@@ -17,13 +17,13 @@ namespace EligibilityPlatform.Domain.Entities
 
         public string? UpdatedBy { get; set; }
 
-        public int EntityId { get; set; }
+        public int TenantId { get; set; }
 
         public DateTime? UpdatedByDateTime { get; set; }
 
         public bool IsActive { get; set; }
-        [ForeignKey("EntityId")]
-        public virtual Entity? Entity { get; set; }
+        //[ForeignKey("EntityId")]
+        //public virtual Entity? Entity { get; set; }
 
         public virtual ICollection<Erule> Erules { get; set; } = [];
     }

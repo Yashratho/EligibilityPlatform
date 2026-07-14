@@ -3,16 +3,16 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
-using AutoMapper;
-using EligibilityPlatform.Application.Repository;
-using EligibilityPlatform.Application.Services.Inteface;
-using EligibilityPlatform.Application.UnitOfWork;
-using EligibilityPlatform.Domain.Entities;
-using EligibilityPlatform.Domain.Models;
+using MapsterMapper;
+using MEligibilityPlatform.Application.Repository;
+using MEligibilityPlatform.Application.Services.Interface;
+using MEligibilityPlatform.Application.UnitOfWork;
+using MEligibilityPlatform.Domain.Entities;
+using MEligibilityPlatform.Domain.Models;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
-namespace EligibilityPlatform.Application.Services
+namespace MEligibilityPlatform.Application.Services
 {
     /// <summary>
     /// Service class for managing Log operations.
@@ -51,7 +51,7 @@ namespace EligibilityPlatform.Application.Services
                 Id = l.Id,
                 Message = l.Message,
                 Level = l.Level,
-                TimeStamp = l.TimeStamp,
+                TimeStamp = l.TimeStamp!.Value,
                 Exception = l.Exception
             });
 

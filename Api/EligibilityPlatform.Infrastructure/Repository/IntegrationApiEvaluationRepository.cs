@@ -1,18 +1,20 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
-using EligibilityPlatform.Application.Repository;
-using EligibilityPlatform.Domain.Entities;
-using EligibilityPlatform.Infrastructure.Context;
-using Microsoft.AspNetCore.Http;
+using MEligibilityPlatform.Application.Repository;
+using MEligibilityPlatform.Domain.Entities;
+using MEligibilityPlatform.Infrastructure.Context;
+using MEligibilityPlatform.Application.Services.Interface;
 
-namespace EligibilityPlatform.Infrastructure.Repository
+namespace MEligibilityPlatform.Infrastructure.Repository
 {
     public class IntegrationApiEvaluationRepository(
         EligibilityDbContext dbContext,
-        IHttpContextAccessor httpContext) : Repository<IntegrationApiEvaluation>(dbContext, httpContext), IIntegrationApiEvaluationRepository
+        IUserContextService userContext) : Repository<IntegrationApiEvaluation>(dbContext, userContext), IIntegrationApiEvaluationRepository
     {
     }
 }
+
+

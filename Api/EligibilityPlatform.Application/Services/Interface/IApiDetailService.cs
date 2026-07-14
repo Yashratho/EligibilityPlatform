@@ -1,6 +1,6 @@
-﻿using EligibilityPlatform.Domain.Models;
+﻿using MEligibilityPlatform.Domain.Models;
 
-namespace EligibilityPlatform.Application.Services.Inteface
+namespace MEligibilityPlatform.Application.Services.Interface
 {
     /// <summary>
     /// Service interface for managing API detail operations.
@@ -20,7 +20,7 @@ namespace EligibilityPlatform.Application.Services.Inteface
         /// <param name="id">The ID of the API detail record to retrieve.</param>
         /// <returns>The <see cref="ApiDetailListModel"/> with the specified ID.</returns>
         ApiDetailListModel GetById(int id);
-        Task<List<ApiListModel>> GetAllApiDetailsWithNode();
+        Task<List<ApiListModel>> GetAllApiDetailsWithNode(int tenantId);
 
         /// <summary>
         /// Adds a new API detail record.

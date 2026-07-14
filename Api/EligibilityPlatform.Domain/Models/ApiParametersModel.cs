@@ -1,6 +1,6 @@
 ﻿using System.ComponentModel.DataAnnotations;
 
-namespace EligibilityPlatform.Domain.Models
+namespace MEligibilityPlatform.Domain.Models
 {
     public class ApiParametersModel
     {
@@ -25,7 +25,8 @@ namespace EligibilityPlatform.Domain.Models
         public string? DefaultValue { get; set; }
 
         [Range(1, int.MaxValue, ErrorMessage = "ApiId must be greater than 0")]
-        public int? ApiId { get; set; }
+        public int ApiId { get; set; }
+        public int TenantId { get; set; }
     }
 
     public class ApiParametersListModel : ApiParametersModel

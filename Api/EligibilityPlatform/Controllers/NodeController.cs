@@ -1,9 +1,10 @@
-﻿using EligibilityPlatform.Application.Attributes;
-using EligibilityPlatform.Application.Services.Inteface;
-using EligibilityPlatform.Domain.Models;
+﻿using MEligibilityPlatform.Application.Constants;
+using MEligibilityPlatform.Application.Services.Interface;
+using MEligibilityPlatform.Domain.Models;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
-namespace EligibilityPlatform.Controllers
+namespace MEligibilityPlatform.Controllers
 {
     /// <summary>
     /// API controller for managing node operations.
@@ -23,13 +24,13 @@ namespace EligibilityPlatform.Controllers
         /// </summary>
         /// <returns>An <see cref="IActionResult"/> containing a list of <see cref="NodeListModel"/> objects.</returns>
         /// 
-        [RequireRole("View Integration screen")]
+        [Authorize(Policy = Permissions.Node.View)]
 
         [HttpGet("getall")]
         public IActionResult Get()
         {
             // Retrieves all node records for the current entity
-            List<NodeListModel> result = _nodeService.GetAll(User.GetEntityId());
+            List<NodeListModel> result = _nodeService.GetAll(User.GetTenantId());
             // Returns success response with the retrieved data
             return Ok(new ResponseModel { IsSuccess = true, Data = result, Message = GlobalcConstants.Success });
         }
@@ -40,13 +41,13 @@ namespace EligibilityPlatform.Controllers
         /// <param name="id">The unique identifier of the node record.</param>
         /// <returns>An <see cref="IActionResult"/> containing the <see cref="NodeListModel"/> if found; otherwise, not found.</returns>
         /// 
-        [RequireRole("View Integration screen")]
+        [Authorize(Policy = Permissions.Node.View)]
 
         [HttpGet("{id}")]
         public IActionResult Get(int id)
         {
             // Retrieves a node record by ID for the current entity
-            var result = _nodeService.GetById(User.GetEntityId(), id);
+            var result = _nodeService.GetById(User.GetTenantId(), id);
             // Checks if the record was found
             if (result != null)
             {
@@ -66,13 +67,13 @@ namespace EligibilityPlatform.Controllers
         /// <param name="node">The node model to add.</param>
         /// <returns>An <see cref="IActionResult"/> indicating the result of the operation.</returns>
         /// 
-        [RequireRole("Add new Node")]
+        [Authorize(Policy = Permissions.Node.Create)]
 
         [HttpPost]
         public async Task<IActionResult> Post(NodeCreateUpdateModel node)
         {
             // Sets entity ID from the current user
-            node.EntityId = User.GetEntityId();
+            node.TenantId = User.GetTenantId();
             // Validates the model state
             if (!ModelState.IsValid)
             {
@@ -91,13 +92,13 @@ namespace EligibilityPlatform.Controllers
         /// <param name="node">The node model to update.</param>
         /// <returns>An <see cref="IActionResult"/> indicating the result of the operation.</returns>
         /// 
-        [RequireRole("Edit Node")]
+        [Authorize(Policy = Permissions.Node.Edit)]
 
         [HttpPut]
         public async Task<IActionResult> Put(NodeCreateUpdateModel node)
         {
             // Sets entity ID from the current user
-            node.EntityId = User.GetEntityId();
+            node.TenantId = User.GetTenantId();
             // Validates the model state
             if (!ModelState.IsValid)
             {
@@ -116,13 +117,13 @@ namespace EligibilityPlatform.Controllers
         /// <param name="id">The unique identifier of the node record to delete.</param>
         /// <returns>An <see cref="IActionResult"/> indicating the result of the operation.</returns>
         /// 
-        [RequireRole("Delete Node")]
+        [Authorize(Policy = Permissions.Node.Delete)]
 
         [HttpDelete]
         public async Task<IActionResult> Delete(int id)
         {
             // Deletes the node record by ID for the current entity
-            await _nodeService.Delete(User.GetEntityId(), id);
+            await _nodeService.Delete(User.GetTenantId(), id);
             // Returns success response for deleted operation
             return Ok(new ResponseModel { IsSuccess = true, Message = GlobalcConstants.Deleted });
         }
@@ -133,8 +134,7 @@ namespace EligibilityPlatform.Controllers
         /// <param name="ids">The list of unique identifiers of the node records to delete.</param>
         /// <returns>An <see cref="IActionResult"/> indicating the result of the operation.</returns>
         /// 
-        [RequireRole("Delete Node")]
-
+        [Authorize(Policy = Permissions.Node.Delete)]
         [HttpDelete("multipledelete")]
         public async Task<IActionResult> MultipleDelete(List<int> ids)
         {
@@ -145,7 +145,7 @@ namespace EligibilityPlatform.Controllers
                 return BadRequest(new ResponseModel { IsSuccess = false, Message = "No id's provided" });
             }
             // Deletes multiple node records
-            await _nodeService.MultipleDelete(User.GetEntityId(), ids);
+            await _nodeService.MultipleDelete(User.GetTenantId(), ids);
             // Returns success response for deleted operation
             return Ok(new ResponseModel { IsSuccess = true, Message = GlobalcConstants.Deleted });
         }

@@ -4,14 +4,14 @@ using System.Linq;
 using System.Linq.Dynamic.Core;
 using System.Text;
 using System.Threading.Tasks;
-using AutoMapper;
-using EligibilityPlatform.Application.Services.Inteface;
-using EligibilityPlatform.Application.UnitOfWork;
-using EligibilityPlatform.Domain.Entities;
-using EligibilityPlatform.Domain.Models;
+using MapsterMapper;
+using MEligibilityPlatform.Application.Services.Interface;
+using MEligibilityPlatform.Application.UnitOfWork;
+using MEligibilityPlatform.Domain.Entities;
+using MEligibilityPlatform.Domain.Models;
 using Microsoft.EntityFrameworkCore;
 
-namespace EligibilityPlatform.Application.Services
+namespace MEligibilityPlatform.Application.Services
 {
     /// <summary>
     /// Provides services for managing eligibility rules.
@@ -37,10 +37,10 @@ namespace EligibilityPlatform.Application.Services
         /// Adds a new EruleMaster record for the specified entity.
         /// </summary>
         /// <param name="model">The EruleMaster create/update model.</param>
-        /// <param name="EntityId">The entity ID.</param>
-        public async Task Add(EruleMasterCreateUpodateModel model, int EntityId)
+        /// <param name="TenantId">The entity ID.</param>
+        public async Task Add(EruleMasterCreateUpodateModel model, int TenantId)
         {
-            var existingRule = _uow.EruleMasterRepository.Query().Any(r => r.EruleName == model.EruleName && r.EntityId == model.EntityId);
+            var existingRule = _uow.EruleMasterRepository.Query().Any(r => r.EruleName == model.EruleName && r.TenantId == model.TenantId);
             if (existingRule)
             {
                 throw new Exception("Rule with this name already exists");
@@ -54,7 +54,7 @@ namespace EligibilityPlatform.Application.Services
             // Sets the creation timestamp to current time
             entity.CreatedByDateTime = DateTime.Now;
             // Sets the entity ID for the rule
-            entity.EntityId = EntityId;
+            entity.TenantId = TenantId;
             // Sets the created by user from the model
             entity.CreatedBy = model.CreatedBy;
             // Sets the updated by user from the model
@@ -71,24 +71,24 @@ namespace EligibilityPlatform.Application.Services
         /// Edits an existing EruleMaster record for the specified entity.
         /// </summary>
         /// <param name="model">The EruleMaster create/update model.</param>
-        /// <param name="EntityId">The entity ID.</param>
-        public async Task Edit(EruleMasterCreateUpodateModel model, int EntityId)
+        /// <param name="TenantId">The entity ID.</param>
+        public async Task Edit(EruleMasterCreateUpodateModel model, int TenantId)
         {
-            var existingRule = _uow.EruleMasterRepository.Query().Any(r => r.EruleName == model.EruleName && r.EntityId == EntityId && model.EruleId != r.Id);
+            var existingRule = _uow.EruleMasterRepository.Query().Any(r => r.EruleName == model.EruleName && r.TenantId == TenantId && model.EruleId != r.Id);
             if (existingRule)
             {
                 throw new Exception("Rule with this name already exists");
             }
             // Retrieves the existing entity by ID and entity ID
             var entity = _uow.EruleMasterRepository.Query()
-                .FirstOrDefault(p => p.Id == model.EruleId && p.EntityId == EntityId) ?? throw new Exception("Original rule not found.");
+                .FirstOrDefault(p => p.Id == model.EruleId && p.TenantId == TenantId) ?? throw new Exception("Original rule not found.");
 
             // Maps the model properties to the existing entity
             _mapper.Map(model, entity);
             // Sets the update timestamp to current time
             entity.UpdatedByDateTime = DateTime.Now;
             // Sets the entity ID for the rule
-            entity.EntityId = EntityId;
+            entity.TenantId = TenantId;
             // Sets the updated by user from the model
             entity.UpdatedBy = model.UpdatedBy;
             // Sets the rule description from the model
@@ -107,12 +107,12 @@ namespace EligibilityPlatform.Application.Services
         /// <summary>
         /// Gets all EruleMaster records for a given entity.
         /// </summary>
-        /// <param name="entityId">The entity ID.</param>
+        /// <param name="tenantId">The entity ID.</param>
         /// <returns>A list of EruleMasterListModel.</returns>
-        public async Task<List<EruleMasterListModel>> GetAll(int entityId)
+        public async Task<List<EruleMasterListModel>> GetAll(int tenantId)
         {
             // Retrieves all entities for the specified entity ID
-            var entities = await _uow.EruleMasterRepository.Query().Where(p => p.EntityId == entityId).ToListAsync();
+            var entities = await _uow.EruleMasterRepository.Query().Where(p => p.TenantId == tenantId).ToListAsync();
 
             // Maps the entities to list model and returns
             return _mapper.Map<List<EruleMasterListModel>>(entities);
@@ -122,14 +122,14 @@ namespace EligibilityPlatform.Application.Services
         /// Gets an EruleMaster record by its ID and entity ID.
         /// </summary>
         /// <param name="id">The EruleMaster ID.</param>
-        /// <param name="entityId">The entity ID.</param>
+        /// <param name="tenantId">The entity ID.</param>
         /// <returns>The EruleMasterModel.</returns>
-        public async Task<EruleMasterModel> GetById(int id, int entityId)
+        public async Task<EruleMasterModel> GetById(int id, int tenantId)
         {
             // Retrieves the entity by ID and entity ID
             var entity = await _uow.EruleMasterRepository
                                    .Query()
-                                   .Where(p => p.Id == id && p.EntityId == entityId).FirstAsync();
+                                   .Where(p => p.Id == id && p.TenantId == tenantId).FirstAsync();
             // Maps the entity to model and returns
             return _mapper.Map<EruleMasterModel>(entity);
         }
@@ -146,13 +146,13 @@ namespace EligibilityPlatform.Application.Services
 
             return GlobalcConstants.Deleted; // return success message
         }
-        public async Task<string> RemoveMultiple(int entityId, List<int> ids)
+        public async Task<string> RemoveMultiple(int tenantId, List<int> ids)
         {
             // Initializes the result message
             var resultMessage = "";
 
             // Retrieves all eCards for the entity
-            var eCards = _uow.EcardRepository.Query().Where(f => f.EntityId == entityId);
+            var eCards = _uow.EcardRepository.Query().Where(f => f.TenantId == tenantId);
 
             // Initializes collections for tracking deleted and not deleted rules
             var notDeletedRules = new HashSet<string>();  // Use HashSet to avoid duplicates
@@ -164,7 +164,7 @@ namespace EligibilityPlatform.Application.Services
                 foreach (var id in ids)
                 {
                     // Retrieves the rule by ID and entity ID
-                    var item = _uow.EruleMasterRepository.Query().First(f => f.Id == id && f.EntityId == entityId);
+                    var item = _uow.EruleMasterRepository.Query().First(f => f.Id == id && f.TenantId == tenantId);
 
                     // Checks if the rule is being used in any eCard
                     var isInUse = eCards.Any(card => card.Expression.Contains(id.ToString()));

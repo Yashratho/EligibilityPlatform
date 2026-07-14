@@ -1,14 +1,14 @@
 ﻿using System.ComponentModel;
-using AutoMapper;
-using EligibilityPlatform.Application.Services.Inteface;
-using EligibilityPlatform.Application.UnitOfWork;
-using EligibilityPlatform.Domain.Entities;
-using EligibilityPlatform.Domain.Models;
+using MapsterMapper;
+using MEligibilityPlatform.Application.Services.Interface;
+using MEligibilityPlatform.Application.UnitOfWork;
+using MEligibilityPlatform.Domain.Entities;
+using MEligibilityPlatform.Domain.Models;
 using Microsoft.EntityFrameworkCore;
 using OfficeOpenXml;
 using LicenseContext = OfficeOpenXml.LicenseContext;
 
-namespace EligibilityPlatform.Application.Services
+namespace MEligibilityPlatform.Application.Services
 {
     /// <summary>
     /// Service class for managing product parameters.
@@ -22,7 +22,7 @@ namespace EligibilityPlatform.Application.Services
     /// <param name="productService">The product service instance.</param>
     /// <param name="parameterService">The parameter service instance.</param>
     /// <param name="factorService">The factor service instance.</param>
-    public class ProductParamService(IUnitOfWork uow, IMapper mapper, IEntityService entityService, IProductService productService, IParameterService parameterService, IFactorService factorService) : IProductParamservice
+    public class ProductParamService(IUnitOfWork uow, IMapper mapper/*, IEntityService entityService*/, IProductService productService, IParameterService parameterService, IFactorService factorService, IExportService exportService) : IProductParamservice
     {
         /// <summary>
         /// The unit of work instance for database operations.
@@ -37,7 +37,7 @@ namespace EligibilityPlatform.Application.Services
         /// <summary>
         /// The entity service instance for entity operations.
         /// </summary>
-        private readonly IEntityService _entityService = entityService;
+        //private readonly IEntityService _entityService = entityService;
 
         /// <summary>
         /// The product service instance for product operations.
@@ -61,14 +61,14 @@ namespace EligibilityPlatform.Application.Services
         /// <returns>A task representing the asynchronous operation.</returns>
         public async Task Add(ProductParamAddUpdateModel model)
         {
-            // Checks if EntityId is zero
-            if (model.EntityId == 0)
+            // Checks if TenantId is zero
+            if (model.TenantId == 0)
             {
-                // Throws exception if EntityId is zero
-                throw new InvalidOperationException("The EntityId does not exist in the database.");
+                // Throws exception if TenantId is zero
+                throw new InvalidOperationException("The TenantId does not exist in the database.");
             }
             // Checks if a record with the same ProductId and ParameterId already exists
-            var existingEntity = await _uow.ProductParamRepository.Query().AnyAsync(p => p.ProductId == model.ProductId && p.ParameterId == model.ParameterId && p.EntityId == model.EntityId);
+            var existingEntity = await _uow.ProductParamRepository.Query().AnyAsync(p => p.ProductId == model.ProductId && p.ParameterId == model.ParameterId && p.TenantId == model.TenantId);
             // Validates if entity already exists
             if (existingEntity)
             {
@@ -93,15 +93,15 @@ namespace EligibilityPlatform.Application.Services
         /// <summary>
         /// Gets all product parameters for a specific entity.
         /// </summary>
-        /// <param name="entityId">The entity ID.</param>
+        /// <param name="tenantId">The entity ID.</param>
         /// <returns>A task representing the asynchronous operation, with a list of ProductParamListModel.</returns>
-        public async Task<List<ProductParamListModel>> GetAll(int entityId)
+        public async Task<List<ProductParamListModel>> GetAll(int tenantId)
         {
             // Queries product parameters with joins to product and parameter tables
             var productParams = from pp in _uow.ProductParamRepository.Query()
                                 join p in _uow.ProductRepository.Query() on pp.ProductId equals p.ProductId
                                 join param in _uow.ParameterRepository.Query() on pp.ParameterId equals param.ParameterId
-                                where pp.EntityId == entityId
+                                where pp.TenantId == tenantId
                                 select new ProductParamListModel
                                 {
                                     CreatedBy = pp.CreatedBy,
@@ -109,7 +109,7 @@ namespace EligibilityPlatform.Application.Services
                                     ProductId = pp.ProductId,
                                     ParameterId = pp.ParameterId,
                                     DisplayOrder = pp.DisplayOrder,
-                                    EntityId = pp.EntityId,
+                                    TenantId = pp.TenantId,
                                     ParamValue = pp.ParamValue,
                                     IsRequired = pp.IsRequired,
                                     ProductName = p.ProductName,
@@ -127,12 +127,12 @@ namespace EligibilityPlatform.Application.Services
         /// </summary>
         /// <param name="productId">The product ID.</param>
         /// <param name="parameterId">The parameter ID.</param>
-        /// <param name="entityId">The entity ID.</param>
+        /// <param name="tenantId">The entity ID.</param>
         /// <returns>The ProductParamListModel for the specified IDs.</returns>
-        public ProductParamListModel GetById(int productId, int parameterId, int entityId)
+        public ProductParamListModel GetById(int productId, int parameterId, int tenantId)
         {
             // Finds the product parameter by composite key
-            var product = _uow.ProductParamRepository.Query().FirstOrDefault(pp => pp.ProductId == productId && pp.ParameterId == parameterId && pp.EntityId == entityId);
+            var product = _uow.ProductParamRepository.Query().FirstOrDefault(pp => pp.ProductId == productId && pp.ParameterId == parameterId && pp.TenantId == tenantId) ?? throw new Exception($"ProductParam with ProductId {productId}, ParameterId {parameterId}, TenantId {tenantId} not found");
             // Maps the entity to list model and returns
             return _mapper.Map<ProductParamListModel>(product);
         }
@@ -141,26 +141,26 @@ namespace EligibilityPlatform.Application.Services
         /// Gets a product parameter by product ID and entity ID.
         /// </summary>
         /// <param name="productId">The product ID.</param>
-        /// <param name="entityId">The entity ID.</param>
+        /// <param name="tenantId">The entity ID.</param>
         /// <returns>The ProductParamListModel for the specified product and entity ID.</returns>
-        public ProductParamListModel GetByProductId(int productId, int entityId)
+        public ProductParamListModel GetByProductId(int productId, int tenantId)
         {
             // Queries product parameter with joins to product and parameter tables
             var product = (from pp in _uow.ProductParamRepository.Query()
                            join p in _uow.ProductRepository.Query() on pp.ProductId equals p.ProductId
                            join param in _uow.ParameterRepository.Query() on pp.ParameterId equals param.ParameterId
-                           where pp.ProductId == productId && pp.EntityId == entityId
+                           where pp.ProductId == productId && pp.TenantId == tenantId
                            select new ProductParamListModel
                            {
                                ProductId = pp.ProductId,
                                ParameterId = pp.ParameterId,
                                DisplayOrder = pp.DisplayOrder,
-                               EntityId = pp.EntityId,
+                               TenantId = pp.TenantId,
                                ParamValue = pp.ParamValue,
                                IsRequired = pp.IsRequired,
                                ProductName = p.ProductName,
                                ParameterName = param.ParameterName
-                           }).FirstOrDefault();
+                           }).FirstOrDefault() ?? throw new Exception($"ProductParam with ProductId {productId} not found for tenant {tenantId}");
             // Maps the entity to list model and returns
             return _mapper.Map<ProductParamListModel>(product);
         }
@@ -172,11 +172,11 @@ namespace EligibilityPlatform.Application.Services
         /// <returns>A task representing the asynchronous operation.</returns>
         public async Task Update(ProductParamAddUpdateModel model)
         {
-            // Checks if EntityId is zero
-            if (model.EntityId == 0)
+            // Checks if TenantId is zero
+            if (model.TenantId == 0)
             {
-                // Throws exception if EntityId is zero
-                throw new InvalidOperationException("The EntityId does not exist in the database.");
+                // Throws exception if TenantId is zero
+                throw new InvalidOperationException("The TenantId does not exist in the database.");
             }
 
             // Finds the existing product parameter
@@ -198,12 +198,12 @@ namespace EligibilityPlatform.Application.Services
         /// </summary>
         /// <param name="productId">The product ID.</param>
         /// <param name="parameterId">The parameter ID.</param>
-        /// <param name="entityId">The entity ID.</param>
+        /// <param name="tenantId">The entity ID.</param>
         /// <returns>A task representing the asynchronous operation.</returns>
-        public async Task Delete(int productId, int parameterId, int entityId)
+        public async Task Delete(int productId, int parameterId, int tenantId)
         {
             // Finds the product parameter to delete
-            var Item = await _uow.ProductParamRepository.Query().FirstOrDefaultAsync(pm => pm.ProductId == productId && pm.ParameterId == parameterId && pm.EntityId == entityId);
+            var Item = await _uow.ProductParamRepository.Query().FirstOrDefaultAsync(pm => pm.ProductId == productId && pm.ParameterId == parameterId && pm.TenantId == tenantId);
             // Removes the entity from the repository
             if (Item != null)
             {
@@ -218,15 +218,15 @@ namespace EligibilityPlatform.Application.Services
         /// </summary>
         /// <param name="productIds">A list of product IDs.</param>
         /// <param name="parameterIds">A list of parameter IDs.</param>
-        /// <param name="entityId">The entity ID.</param>
+        /// <param name="tenantId">The entity ID.</param>
         /// <returns>A task representing the asynchronous operation.</returns>
-        public async Task MultipleDelete(List<int> productIds, List<int> parameterIds, int entityId)
+        public async Task MultipleDelete(List<int> productIds, List<int> parameterIds, int tenantId)
         {
             // Finds all product parameters matching the criteria
             var items = _uow.ProductParamRepository.Query()
                 .Where(pm => productIds.Contains(pm.ProductId)
                           && parameterIds.Contains(pm.ParameterId)
-                          && pm.EntityId == entityId)
+                          && pm.TenantId == tenantId)
                 .ToList();
 
             // Removes the range of entities from the repository
@@ -240,9 +240,9 @@ namespace EligibilityPlatform.Application.Services
         /// </summary>
         /// <param name="fileStream">The file stream containing the Excel data to import.</param>
         /// <param name="createdBy">The user who is performing the import operation.</param>
-        /// <param name="entityId">The entity ID.</param>
+        /// <param name="tenantId">The entity ID.</param>
         /// <returns>A task that represents the asynchronous operation, with a string message describing the result.</returns>
-        public async Task<string> ImportDetails(Stream fileStream, string createdBy, int entityId)
+        public async Task<string> ImportDetails(Stream fileStream, string createdBy, int tenantId)
         {
             // Sets the EPPlus license context
             ExcelPackage.LicenseContext = LicenseContext.NonCommercial;
@@ -277,8 +277,6 @@ namespace EligibilityPlatform.Application.Services
                 {
                     // Gets product ID from cell
                     var productId = worksheet.Cells[row, 2].Text;
-                    // Gets entity ID from cell
-                    var entityIdFromFile = worksheet.Cells[row, 4].Text;
                     // Gets parameter ID from cell
                     var parameterId = worksheet.Cells[row, 6].Text;
                     // Gets parameter value from cell
@@ -289,7 +287,7 @@ namespace EligibilityPlatform.Application.Services
                     var IsRequired = worksheet.Cells[row, 9].Text;
 
                     // Check if required fields are empty
-                    if (!int.TryParse(productId, out _) || !int.TryParse(entityIdFromFile, out _) || !int.TryParse(parameterId, out _) || string.IsNullOrEmpty(paramValue) || string.IsNullOrEmpty(DisplayOrder) || !bool.TryParse(IsRequired, out _))
+                    if (!int.TryParse(productId, out _) || !int.TryParse(parameterId, out _) || string.IsNullOrEmpty(paramValue) || string.IsNullOrEmpty(DisplayOrder) || !bool.TryParse(IsRequired, out _))
                     {
                         // Increments skipped records counter
                         skippedRecordsCount++;
@@ -301,7 +299,7 @@ namespace EligibilityPlatform.Application.Services
                     var model = new ProductParam
                     {
                         ProductId = int.TryParse(productId, out int ProductId) ? ProductId : 0,
-                        EntityId = int.TryParse(entityIdFromFile, out int EntityId) ? EntityId : 0,
+                        TenantId = tenantId,
                         ParameterId = int.TryParse(parameterId, out int ParameterId) ? ParameterId : 0,
                         ParamValue = paramValue,
                         CreatedBy = createdBy,
@@ -316,7 +314,7 @@ namespace EligibilityPlatform.Application.Services
                 foreach (var model in models)
                 {
                     // Checks if a duplicate record exists
-                    var existingEntity = await _uow.ProductParamRepository.Query().AnyAsync(p => p.ProductId == model.ProductId && p.ParameterId == model.ParameterId && p.EntityId == entityId);
+                    var existingEntity = await _uow.ProductParamRepository.Query().AnyAsync(p => p.ProductId == model.ProductId && p.ParameterId == model.ParameterId && p.TenantId == tenantId);
                     // Validates if entity already exists
                     if (existingEntity)
                     {
@@ -341,28 +339,16 @@ namespace EligibilityPlatform.Application.Services
                 // Commits the changes to the database
                 await _uow.CompleteAsync();
 
-                // Builds result message based on operation results
-                if (insertedRecordsCount > 0)
-                {
-                    // Adds success message
-                    resultMessage = $"{models.Count} Details Inserted Successfully.";
-                }
-                // Adds skipped records message if any
-                if (skippedRecordsCount > 0)
-                {
-                    resultMessage += $" {skippedRecordsCount} records were not inserted because of missing required field.";
-                }
-                // Adds duplicated records message if any
-                if (dublicatedRecordsCount > 0)
-                {
-                    resultMessage += $" {dublicatedRecordsCount} record with the same Product Name and Parameter Name already exists.";
-                }
+                // Final combined message
+                resultMessage = $"{insertedRecordsCount} {GlobalcConstants.Created} " +
+                               $"{dublicatedRecordsCount} duplicates skipped, " +
+                               $"{skippedRecordsCount} invalid rows skipped.";
             }
             // Catches any exceptions during import
             catch (Exception ex)
             {
                 // Sets error message
-                resultMessage = "Error On Details Page = " + ex.Message;
+                resultMessage = $"{GlobalcConstants.GeneralError} Error: {ex.Message}";
             }
             // Returns the result message
             return resultMessage;
@@ -375,6 +361,10 @@ namespace EligibilityPlatform.Application.Services
         /// <returns>The number of rows with data.</returns>
         static int GetRowCount(ExcelWorksheet worksheet)
         {
+            if (worksheet.Dimension == null)
+            {
+                return 0;
+            }
             // Gets the last row of the worksheet
             int lastRow = worksheet.Dimension.End.Row;
             // Initializes row counter
@@ -404,18 +394,18 @@ namespace EligibilityPlatform.Application.Services
         /// <summary>
         /// Downloads an Excel template for product parameters.
         /// </summary>
-        /// <param name="entityId">The entity ID for which to generate the template.</param>
+        /// <param name="tenantId">The entity ID for which to generate the template.</param>
         /// <returns>A task that represents the asynchronous operation, with the Excel file as a byte array.</returns>
-        public async Task<byte[]> DownloadTemplate(int entityId)
+        public async Task<byte[]> DownloadTemplate(int tenantId)
         {
             // Gets all entities
-            List<EntityModel> entities = _entityService.GetAll();
+            //List<EntityModel> entities = _entityService.GetAll();
             // Gets all products for the entity
-            List<ProductListModel> product = _productService.GetAll(entityId);
+            List<ProductListModel> product = await _productService.GetAll(tenantId);
             // Gets all parameters for the entity
-            List<ParameterListModel> parameters = _parameterService.GetAll(entityId);
+            List<ParameterListModel> parameters = await _parameterService.GetAll(tenantId);
             // Gets all factors for the entity
-            List<FactorListModel> factors = _factorService.GetAll(entityId);
+            List<FactorListModel> factors = await _factorService.GetAll(tenantId);
 
             // Sets the EPPlus license context
             ExcelPackage.LicenseContext = LicenseContext.NonCommercial;
@@ -425,7 +415,7 @@ namespace EligibilityPlatform.Application.Services
             var sheet = package.Workbook.Worksheets.Add("Details");
 
             // Defines headers for the template
-            string[] headers = ["ProductName*", "ProductId*", "EntityName*", "EntityId*", "ParameterName*", "ParameterId*", "ParamValue*", "DisplayOrder*", "Category*", "Field Description"];
+            string[] headers = ["ProductName*", "ProductId*", "EntityName*", "TenantId*", "ParameterName*", "ParameterId*", "ParamValue*", "DisplayOrder*", "Category*", "Field Description"];
             // Sets header values in the first row
             for (int i = 0; i < headers.Length; i++)
             {
@@ -444,12 +434,12 @@ namespace EligibilityPlatform.Application.Services
             // Sets header for product ID reference column
             sheet.Cells[1, 14].Value = "ProductId";
             // Sets header for product entity ID reference column
-            sheet.Cells[1, 15].Value = "ProductEntityId";
+            sheet.Cells[1, 15].Value = "ProductTenantId";
 
             // Sets header for entity name reference column
             sheet.Cells[1, 16].Value = "EntityName";
             // Sets header for entity ID reference column
-            sheet.Cells[1, 17].Value = "EntityId";
+            sheet.Cells[1, 17].Value = "TenantId";
 
             // Sets header for parameter name reference column
             sheet.Cells[1, 19].Value = "ParameterName";
@@ -476,10 +466,10 @@ namespace EligibilityPlatform.Application.Services
 
             // Populates static columns with data
             PopulateColumn(sheet, [.. product.Select(e => e.ProductName ?? "")], 13);
-            PopulateColumn(sheet, [.. product.Select(e => e.EntityId.ToString())], 14);
-            PopulateColumn(sheet, [.. product.Select(e => e.EntityId.ToString())], 15);
-            PopulateColumn(sheet, [.. entities.Select(e => e.EntityName ?? "")], 16);
-            PopulateColumn(sheet, [.. entities.Select(e => e.EntityId.ToString())], 17);
+            PopulateColumn(sheet, [.. product.Select(e => e.TenantId.ToString())], 14);
+            PopulateColumn(sheet, [.. product.Select(e => e.TenantId.ToString())], 15);
+            //PopulateColumn(sheet, [.. entities.Select(e => e.EntityName ?? "")], 16);
+            //PopulateColumn(sheet, [.. entities.Select(e => e.TenantId.ToString())], 17);
             PopulateColumn(sheet, [.. parameters.Select(e => e.ParameterName ?? "")], 19);
             PopulateColumn(sheet, [.. parameters.Select(e => e.ParameterId.ToString())], 20);
             PopulateColumn(sheet, [.. factors.Select(e => e.Value1 != null ? e.Value1.ToString() : "")], 24);
@@ -660,13 +650,12 @@ namespace EligibilityPlatform.Application.Services
             }
         }
 
+        private readonly IExportService _exportService = exportService;
+
         /// <summary>
-        /// Exports product parameter details to an Excel file.
+        /// Exports product parameter details based on standardized selection or filters.
         /// </summary>
-        /// <param name="selectedProductIds">A list of selected product IDs to export.</param>
-        /// <param name="entityId">The entity ID.</param>
-        /// <returns>A task that represents the asynchronous operation, with a stream containing the exported Excel file.</returns>
-        public async Task<Stream> ExportDetails(List<int> selectedProductIds, int entityId)
+        public async Task<Stream> ExportDetails(int tenantId, ExportRequestModel request)
         {
             // Queries product details with joins to related tables
             var productDetails = from productParam in _uow.ProductParamRepository.Query()
@@ -676,18 +665,13 @@ namespace EligibilityPlatform.Application.Services
                                  join parameter in _uow.ParameterRepository.Query()
                                  on productParam.ParameterId equals parameter.ParameterId
 
-                                 join entity in _uow.EntityRepository.Query()
-                                 on productParam.EntityId equals entity.EntityId into entityGroup
-                                 from entity in entityGroup.DefaultIfEmpty()
-
-                                 where productParam.EntityId == entityId
+                                 where productParam.TenantId == tenantId && product.TenantId == tenantId
 
                                  select new ProductParamDescription
                                  {
                                      ProductId = productParam.ProductId,
                                      ProductName = product.ProductName,
-                                     EntityId = productParam.EntityId,
-                                     EntityName = entity.EntityName ?? "",
+                                     TenantId = productParam.TenantId,
                                      ParameterId = productParam.ParameterId,
                                      ParameterName = parameter.ParameterName,
                                      ParamValue = productParam.ParamValue,
@@ -695,10 +679,18 @@ namespace EligibilityPlatform.Application.Services
                                      IsRequired = productParam.IsRequired
                                  };
 
-            // Optional: Filter by selected product IDs
-            if (selectedProductIds != null && selectedProductIds.Count > 0)
+            // Apply standardized Export logic: Selected -> Filtered -> All
+            if (request.HasSelection)
             {
-                productDetails = productDetails.Where(query => selectedProductIds.Contains(query.ProductId));
+                productDetails = productDetails.Where(q => request.SelectedIds!.Contains(q.ProductId));
+            }
+            else if (!string.IsNullOrWhiteSpace(request.SearchTerm))
+            {
+                string search = request.SearchTerm.ToLower();
+                productDetails = productDetails.Where(q =>
+                    (q.ProductName != null && q.ProductName.Contains(search)) ||
+                    (q.ParameterName != null && q.ParameterName.Contains(search))
+                );
             }
 
             // Executes the query and gets the results
@@ -706,41 +698,7 @@ namespace EligibilityPlatform.Application.Services
             // Maps the entities to description models
             var models = _mapper.Map<List<ProductParamDescription>>(productList);
 
-            // Sets the EPPlus license context
-            ExcelPackage.LicenseContext = LicenseContext.NonCommercial;
-            // Creates a new Excel package
-            using var package = new ExcelPackage();
-            // Adds a new worksheet named "Details"
-            var worksheet = package.Workbook.Worksheets.Add("Details");
-
-            // Gets the properties of the description model
-            var properties = typeof(ProductParamDescription).GetProperties();
-            // Sets the header row with property names
-            for (int col = 0; col < properties.Length; col++)
-            {
-                worksheet.Cells[1, col + 1].Value = properties[col].Name;
-            }
-
-            // Populates the worksheet with data
-            for (int row = 0; row < models.Count; row++)
-            {
-                for (int col = 0; col < properties.Length; col++)
-                {
-                    worksheet.Cells[row + 2, col + 1].Value = properties[col].GetValue(models[row]);
-                }
-            }
-
-            // Auto-fits all columns
-            worksheet.Cells.AutoFitColumns();
-
-            // Creates a memory stream for the Excel file
-            var memoryStream = new MemoryStream();
-            // Saves the package to the memory stream
-            package.SaveAs(memoryStream);
-            // Resets the stream position
-            memoryStream.Position = 0;
-            // Returns the memory stream
-            return memoryStream;
+            return await _exportService.ExportToExcel(models, "Details");
         }
     }
 }

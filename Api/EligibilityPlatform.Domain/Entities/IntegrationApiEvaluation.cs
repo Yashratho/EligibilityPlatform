@@ -4,13 +4,13 @@ using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 
-namespace EligibilityPlatform.Domain.Entities
+namespace MEligibilityPlatform.Domain.Entities
 {
     public class IntegrationApiEvaluation
     {
         public int Id { get; set; }
 
-        public int? EvaluationHistoryId { get; set; }
+        public int EvaluationHistoryId { get; set; }
 
         public int NodeApiId { get; set; }
         public string? ApiRequest { get; set; }

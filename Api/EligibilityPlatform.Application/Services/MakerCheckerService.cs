@@ -1,15 +1,15 @@
-﻿using AutoMapper;
+using MapsterMapper;
 using CsvHelper.Configuration;
-using EligibilityPlatform.Application.Services.Inteface;
-using EligibilityPlatform.Application.UnitOfWork;
-using EligibilityPlatform.Domain.Entities;
-using EligibilityPlatform.Domain.Enums;
-using EligibilityPlatform.Domain.Models;
+using MEligibilityPlatform.Application.Services.Interface;
+using MEligibilityPlatform.Application.UnitOfWork;
+using MEligibilityPlatform.Domain.Entities;
+using MEligibilityPlatform.Domain.Enums;
+using MEligibilityPlatform.Domain.Models;
 using Microsoft.AspNetCore.Http;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
-namespace EligibilityPlatform.Application.Services
+namespace MEligibilityPlatform.Application.Services
 {
     /// <summary>
     /// Service class for managing maker-checker workflow operations including approval, rejection, and tracking of changes.
@@ -31,7 +31,7 @@ namespace EligibilityPlatform.Application.Services
     /// <param name="ecardService">The ecard service instance for ecard operations.</param>
     /// <param name="entityService">The entity service instance for entity operations.</param>
     /// <param name="eruleService">The erule service instance for erule operations.</param>
-    /// <param name="groupRoleService">The group role service instance for group role operations.</param>
+    /// <param name="rolePermissionService">The role permission service instance for role permission operations.</param>
     /// <param name="historyEcService">The history EC service instance for EC history operations.</param>
     /// <param name="historyErService">The history ER service instance for ER history operations.</param>
     /// <param name="historyParameterService">The history parameter service instance for parameter history operations.</param>
@@ -49,16 +49,16 @@ namespace EligibilityPlatform.Application.Services
     /// <param name="exceptionManagement">The exception management service instance for exception handling.</param>
     /// <param name="productCapService">The product cap service instance for product cap operations.</param>
     /// <param name="eruleMasterService">The erule master service instance for erule master operations.</param>
-    /// <param name="securityGroupService">The security group service instance for security group operations.</param>
-    /// <param name="userGroupService">The user group service instance for user group operations.</param>
+    /// <param name="securityRoleService">The security role service instance for security role operations.</param>
+    /// <param name="userRoleService">The user role service instance for user role operations.</param>
     /// <param name="productCapAmountService">The product cap amount service instance for product cap amount operations.</param>
     public class MakerCheckerService(IUnitOfWork uow, IMapper mapper, IFactorService factorService, IParameterService parameterService,
         IApiDetailService apiDetailService, ICategoryService categoryService, ICityService cityService, IConditionService conditionService, ICountryService countryService,
-        ICurrencyService currencyService, IDataTypeService dataTypeService, IEcardService ecardService, IEntityService entityService, IEruleService eruleService, IGroupRoleService groupRoleService,
+        ICurrencyService currencyService, IDataTypeService dataTypeService, IEcardService ecardService, /*IEntityService entityService,*/ IEruleService eruleService, IRolePermissionService rolePermissionService,
         IHistoryEcService historyEcService, IHistoryErService historyErService, IHistoryParameterService historyParameterService, IHistoryPcService historyPcService,
         IListItemService listItemService, IManagedListService managedListService, IMappingfunctionService mappingfunctionService, INodeApiService nodeApiService, INodeService nodeService, IParamtersMapService paramtersMapService,
-        IPcardService pcardService, IProductService productService, IProductParamservice productParamservice, IUserService userService, IExceptionManagementService exceptionManagement, IProductCapService productCapService,
-        IEruleMasterService eruleMasterService, ISecurityGroupService securityGroupService, IUserGroupService userGroupService, IProductCapAmountService productCapAmountService, IApiParametersService apiParametersService, IApiParameterMapservice apiParameterMapservice) : IMakerCheckerService
+        IPcardService pcardService, IProductService productService, IProductParamservice productParamservice, /*IUserService userService,*/ IExceptionManagementService exceptionManagement, IProductCapService productCapService,
+        IEruleMasterService eruleMasterService, ISecurityRoleService securityRoleService, IUserRoleService userRoleService, IProductCapAmountService productCapAmountService, IApiParametersService apiParametersService, IApiParameterMapservice apiParameterMapservice) : IMakerCheckerService
     {
         // The unit of work instance for database operations and transaction management
         private readonly IUnitOfWork _uow = uow;
@@ -77,9 +77,9 @@ namespace EligibilityPlatform.Application.Services
         private readonly ICurrencyService _currencyService = currencyService;
         private readonly IDataTypeService _dataTypeService = dataTypeService;
         private readonly IEcardService _ecardService = ecardService;
-        private readonly IEntityService _entityService = entityService;
+        //private readonly IEntityService _entityService = entityService;
         private readonly IEruleService _eruleService = eruleService;
-        private readonly IGroupRoleService _groupRoleService = groupRoleService;
+        private readonly IRolePermissionService _rolePermissionService = rolePermissionService;
         private readonly IHistoryEcService _historyEcService = historyEcService;
         private readonly IHistoryErService _historyErService = historyErService;
         private readonly IHistoryParameterService _historyParameterService = historyParameterService;
@@ -93,12 +93,12 @@ namespace EligibilityPlatform.Application.Services
         private readonly IPcardService _pcardService = pcardService;
         private readonly IProductService _productService = productService;
         private readonly IProductParamservice _productParamservice = productParamservice;
-        private readonly IUserService _userService = userService;
+        //private readonly IUserService _userService = userService;
         private readonly IExceptionManagementService _exceptionManagement = exceptionManagement;
         private readonly IProductCapService _productCapService = productCapService;
         private readonly IEruleMasterService _eruleMasterService = eruleMasterService;
-        private readonly ISecurityGroupService _securityGroupService = securityGroupService;
-        private readonly IUserGroupService _userGroupService = userGroupService;
+        private readonly ISecurityRoleService _securityRoleService = securityRoleService;
+        private readonly IUserRoleService _userRoleService = userRoleService;
         private readonly IProductCapAmountService _productCapAmountService = productCapAmountService;
         private readonly IApiParametersService _apiParametersService = apiParametersService;
         private readonly IApiParameterMapservice _apiParameterMapservice = apiParameterMapservice;
@@ -147,10 +147,10 @@ namespace EligibilityPlatform.Application.Services
         /// Gets all MakerChecker records.
         /// </summary>
         /// <returns>A list of MakerCheckerModel representing all records.</returns>
-        public List<MakerCheckerModel> GetAll()
+        public List<MakerCheckerModel> GetAll(int tenantId)
         {
             // Query maker checker records joined with user data to get maker and checker names
-            var makerChecker = from mc in _uow.MakerCheckerRepository.Query().OrderByDescending(p => p.MakerDate)
+            var makerChecker = from mc in _uow.MakerCheckerRepository.Query().Where(m => m.TenantId == tenantId).OrderByDescending(p => p.MakerDate)
                                join u in _uow.UserRepository.Query() on mc.MakerId equals u.UserId
                                select new MakerCheckerModel
                                {
@@ -307,10 +307,10 @@ namespace EligibilityPlatform.Application.Services
         /// <summary>
         /// Updates a MakerChecker record and processes the associated action if the status is approved.
         /// </summary>
-        /// <param name="entityId">The entity identifier used for entity-specific operations.</param>
+        /// <param name="tenantId">The entity identifier used for entity-specific operations.</param>
         /// <param name="model">The MakerCheckerModel containing the updated data and status information.</param>
         /// <returns>A task representing the asynchronous operation.</returns>
-        public async Task Update(int entityId, MakerCheckerModel model)
+        public async Task Update(int tenantId, MakerCheckerModel model)
         {
             // Retrieve the existing MakerChecker entity from the database using the ID from the model
             var makerChecker = _uow.MakerCheckerRepository.GetById(model.MakerCheckerId);
@@ -337,7 +337,7 @@ namespace EligibilityPlatform.Application.Services
                         {
                             // Deserialize the JSON data containing new Factor values
                             var newValue = JsonConvert.DeserializeObject<FactorAddUpdateModel>(model.NewValueJson) ?? throw new Exception("Invalid JSON data");
-                            newValue.EntityId = entityId;
+                            newValue.TenantId = tenantId;
                             // Call the service to add the new Factor to the database
                             await _factorService.Add(newValue);
                         }
@@ -347,7 +347,7 @@ namespace EligibilityPlatform.Application.Services
                             // Deserialize the JSON data containing updated Factor values
                             var newValue = JsonConvert.DeserializeObject<FactorAddUpdateModel>(model.NewValueJson) ?? throw new Exception("Invalid JSON data");
                             // Set the entity ID for the Factor update
-                            newValue.EntityId = entityId;
+                            newValue.TenantId = tenantId;
                             // Call the service to update the existing Factor in the database
                             await _factorService.Update(newValue);
                         }
@@ -358,7 +358,7 @@ namespace EligibilityPlatform.Application.Services
                             var newValue = JsonConvert.DeserializeObject<FactorModel>(model.OldValueJson) ?? throw new Exception("Invalid JSON data");
                             var dtId = newValue.FactorId;
                             // Call the service to delete the Factor from the database
-                            await _factorService.Delete(entityId, dtId);
+                            await _factorService.Delete(tenantId, dtId);
                         }
                         // Exit the Factor case
                         break;
@@ -402,7 +402,7 @@ namespace EligibilityPlatform.Application.Services
                             // Deserialize the JSON data containing new Parameter values
                             var newValue = JsonConvert.DeserializeObject<ParameterAddUpdateModel>(model.NewValueJson) ?? throw new Exception("Invalid JSON data");
                             // Set the entity ID for the new Parameter record
-                            newValue.EntityId = entityId;
+                            newValue.TenantId = tenantId;
                             // Call the service to add the new Parameter to the database
                             await _parameterService.Add(newValue);
                         }
@@ -412,7 +412,7 @@ namespace EligibilityPlatform.Application.Services
                             // Deserialize the JSON data containing updated Parameter values
                             var newValue = JsonConvert.DeserializeObject<ParameterAddUpdateModel>(model.NewValueJson) ?? throw new Exception("Invalid JSON data");
                             // Set the entity ID for the Parameter update
-                            newValue.EntityId = entityId;
+                            newValue.TenantId = tenantId;
                             // Call the service to update the existing Parameter in the database
                             await _parameterService.Update(newValue);
                         }
@@ -424,7 +424,7 @@ namespace EligibilityPlatform.Application.Services
                             // Extract the Parameter ID from the deserialized object
                             var dtId = newValue.ParameterId;
                             // Call the service to delete the Parameter from the database
-                            await _parameterService.Delete(entityId, dtId);
+                            await _parameterService.Delete(tenantId, dtId);
                         }
                         // Exit the Parameter case
                         break;
@@ -437,7 +437,7 @@ namespace EligibilityPlatform.Application.Services
                             // Deserialize the JSON data containing new Category values
                             var newValue = JsonConvert.DeserializeObject<CategoryCreateUpdateModel>(model.NewValueJson) ?? throw new Exception("Invalid JSON data");
                             // Set the entity ID for the new Category record
-                            newValue.EntityId = entityId;
+                            newValue.TenantId = tenantId;
                             // Call the service to add the new Category to the database
                             await _categoryService.Add(newValue);
                         }
@@ -447,7 +447,7 @@ namespace EligibilityPlatform.Application.Services
                             // Deserialize the JSON data containing updated Category values
                             var newValue = JsonConvert.DeserializeObject<CategoryUpdateModel>(model.NewValueJson) ?? throw new Exception("Invalid JSON data");
                             // Set the entity ID for the Category update
-                            newValue.EntityId = entityId;
+                            newValue.TenantId = tenantId;
                             // Call the service to update the existing Category in the database
                             await _categoryService.Update(newValue);
                         }
@@ -459,7 +459,7 @@ namespace EligibilityPlatform.Application.Services
                             // Extract the Category ID from the deserialized object
                             var dtId = newValue.CategoryId;
                             // Call the service to remove the Category from the database
-                            await _categoryService.Remove(entityId, dtId);
+                            await _categoryService.Remove(tenantId, dtId);
                         }
                         // Exit the Category case
                         break;
@@ -627,9 +627,9 @@ namespace EligibilityPlatform.Application.Services
                             // Deserialize the JSON data containing new Ecard values
                             var newValue = JsonConvert.DeserializeObject<EcardAddUpdateModel>(model.NewValueJson) ?? throw new Exception("Invalid JSON data");
                             // Set the entity ID for the new Ecard record
-                            newValue.EntityId = entityId;
+                            newValue.TenantId = tenantId;
                             // Call the service to add the new Ecard to the database
-                            await _ecardService.Add(entityId, newValue);
+                            await _ecardService.Add(tenantId, newValue);
                         }
                         // Process Update operation for Ecard
                         else if (model.ActionName == "Update")
@@ -637,7 +637,7 @@ namespace EligibilityPlatform.Application.Services
                             // Deserialize the JSON data containing updated Ecard values
                             var newValue = JsonConvert.DeserializeObject<EcardUpdateModel>(model.NewValueJson) ?? throw new Exception("Invalid JSON data");
                             // Set the entity ID for the Ecard update
-                            newValue.EntityId = entityId;
+                            newValue.TenantId = tenantId;
                             // Call the service to update the existing Ecard in the database
                             await _ecardService.Update(newValue);
                         }
@@ -649,40 +649,40 @@ namespace EligibilityPlatform.Application.Services
                             // Extract the Ecard ID from the deserialized object
                             var dtId = newValue.EcardId;
                             // Call the service to delete the Ecard from the database
-                            await _ecardService.Delete(entityId, dtId);
+                            await _ecardService.Delete(tenantId, dtId);
                         }
                         // Exit the Ecard case
                         break;
 
                     // Handle operations for the Entity entity
-                    case nameof(Entity):
-                        // Process Add operation for Entity
-                        if (model.ActionName == "Add")
-                        {
-                            // Deserialize the JSON data containing new Entity values
-                            var newValue = JsonConvert.DeserializeObject<CreateOrUpdateEntityModel>(model.NewValueJson) ?? throw new Exception("Invalid JSON data");
-                            await _entityService.Add(newValue);
-                        }
-                        // Process Update operation for Entity
-                        else if (model.ActionName == "Update")
-                        {
-                            // Deserialize the JSON data containing updated Entity values
-                            var newValue = JsonConvert.DeserializeObject<CreateOrUpdateEntityModel>(model.NewValueJson) ?? throw new Exception("Invalid JSON data");
-                            // Call the service to update the existing Entity in the database
-                            await _entityService.Update(newValue);
-                        }
-                        // Process Delete operation for Entity
-                        else if (model.ActionName == "Delete")
-                        {
-                            // Deserialize the JSON data containing the Entity to be deleted
-                            var newValue = JsonConvert.DeserializeObject<EntityModel>(model.OldValueJson) ?? throw new Exception("Invalid JSON data");
-                            // Extract the Entity ID from the deserialized object
-                            var dtId = newValue.EntityId;
-                            // Call the service to delete the Entity from the database
-                            await _entityService.Delete(dtId);
-                        }
-                        // Exit the Entity case
-                        break;
+                    //case nameof(Entity):
+                    //    // Process Add operation for Entity
+                    //    if (model.ActionName == "Add")
+                    //    {
+                    //        // Deserialize the JSON data containing new Entity values
+                    //        var newValue = JsonConvert.DeserializeObject<CreateOrUpdateEntityModel>(model.NewValueJson) ?? throw new Exception("Invalid JSON data");
+                    //        await _entityService.Add(newValue);
+                    //    }
+                    //    // Process Update operation for Entity
+                    //    else if (model.ActionName == "Update")
+                    //    {
+                    //        // Deserialize the JSON data containing updated Entity values
+                    //        var newValue = JsonConvert.DeserializeObject<CreateOrUpdateEntityModel>(model.NewValueJson) ?? throw new Exception("Invalid JSON data");
+                    //        // Call the service to update the existing Entity in the database
+                    //        await _entityService.Update(newValue);
+                    //    }
+                    //    // Process Delete operation for Entity
+                    //    else if (model.ActionName == "Delete")
+                    //    {
+                    //        // Deserialize the JSON data containing the Entity to be deleted
+                    //        var newValue = JsonConvert.DeserializeObject<EntityModel>(model.OldValueJson) ?? throw new Exception("Invalid JSON data");
+                    //        // Extract the Entity ID from the deserialized object
+                    //        var dtId = newValue.TenantId;
+                    //        // Call the service to delete the Entity from the database
+                    //        await _entityService.Delete(dtId);
+                    //    }
+                    //    // Exit the Entity case
+                    //    break;
 
                     // Handle operations for the Erule entity
                     case nameof(Erule):
@@ -692,7 +692,7 @@ namespace EligibilityPlatform.Application.Services
                             // Deserialize the JSON data containing new Erule values
                             var newValue = JsonConvert.DeserializeObject<EruleCreateModel>(model.NewValueJson) ?? throw new Exception("Invalid JSON data");
                             // Set the entity ID for the new Erule record
-                            newValue.EntityId = entityId;
+                            newValue.TenantId = tenantId;
                             // Call the service to create the new Erule in the database
                             await _eruleService.Create(newValue);
                         }
@@ -702,7 +702,7 @@ namespace EligibilityPlatform.Application.Services
                             // Deserialize the JSON data containing updated Erule values
                             var newValue = JsonConvert.DeserializeObject<EruleUpdateModel>(model.NewValueJson) ?? throw new Exception("Invalid JSON data");
                             // Set the entity ID for the Erule update
-                            newValue.EntityId = entityId;
+                            newValue.TenantId = tenantId;
                             // Call the service to update the existing Erule in the database
                             await _eruleService.Update(newValue);
                         }
@@ -714,7 +714,7 @@ namespace EligibilityPlatform.Application.Services
                             // Extract the Erule ID from the deserialized object
                             var dtId = newValue.EruleId;
                             // Call the service to delete the Erule from the database
-                            await _eruleService.Delete(entityId, dtId);
+                            await _eruleService.Delete(tenantId, dtId);
                         }
                         // Exit the Erule case
                         break;
@@ -802,7 +802,7 @@ namespace EligibilityPlatform.Application.Services
                             // Deserialize the JSON data containing new HistoryPc values
                             var newValue = JsonConvert.DeserializeObject<HistoryPcModel>(model.NewValueJson) ?? throw new Exception("Invalid JSON data");
                             // Set the entity ID for the new HistoryPc record
-                            newValue.EntityId = entityId;
+                            newValue.TenantId = tenantId;
                             // Call the service to add the new HistoryPc to the database
                             await _historyPcService.Add(newValue);
                         }
@@ -812,7 +812,7 @@ namespace EligibilityPlatform.Application.Services
                             // Deserialize the JSON data containing updated HistoryPc values
                             var newValue = JsonConvert.DeserializeObject<HistoryPcModel>(model.NewValueJson) ?? throw new Exception("Invalid JSON data");
                             // Set the entity ID for the HistoryPc update
-                            newValue.EntityId = entityId;
+                            newValue.TenantId = tenantId;
                             // Call the service to update the existing HistoryPc in the database
                             await _historyPcService.Update(newValue);
                         }
@@ -824,7 +824,7 @@ namespace EligibilityPlatform.Application.Services
                             // Extract the transaction ID from the deserialized object
                             var dtId = newValue.TranId;
                             // Call the service to delete the HistoryPc from the database
-                            await _historyPcService.Delete(entityId, dtId);
+                            await _historyPcService.Delete(tenantId, dtId);
                         }
                         // Exit the HistoryPc case
                         break;
@@ -868,7 +868,7 @@ namespace EligibilityPlatform.Application.Services
                             // Deserialize the JSON data containing new ManagedList values
                             var newValue = JsonConvert.DeserializeObject<ManagedListAddUpdateModel>(model.NewValueJson) ?? throw new Exception("Invalid JSON data");
                             // Set the entity ID for the new ManagedList record
-                            newValue.EntityId = entityId;
+                            newValue.TenantId = tenantId;
                             // Call the service to add the new ManagedList to the database
                             await _managedListService.Add(newValue);
                         }
@@ -878,7 +878,7 @@ namespace EligibilityPlatform.Application.Services
                             // Deserialize the JSON data containing updated ManagedList values
                             var newValue = JsonConvert.DeserializeObject<ManagedListUpdateModel>(model.NewValueJson) ?? throw new Exception("Invalid JSON data");
                             // Set the entity ID for the ManagedList update
-                            newValue.EntityId = entityId;
+                            newValue.TenantId = tenantId;
                             // Call the service to update the existing ManagedList in the database
                             await _managedListService.Update(newValue);
                         }
@@ -890,7 +890,7 @@ namespace EligibilityPlatform.Application.Services
                             // Extract the list ID from the deserialized object
                             var dtId = newValue.ListId;
                             // Call the service to delete the ManagedList from the database
-                            await _managedListService.Delete(entityId, dtId);
+                            await _managedListService.Delete(tenantId, dtId);
                         }
                         // Exit the ManagedList case
                         break;
@@ -965,7 +965,7 @@ namespace EligibilityPlatform.Application.Services
                             // Deserialize the JSON data containing new Node values
                             var newValue = JsonConvert.DeserializeObject<NodeCreateUpdateModel>(model.NewValueJson) ?? throw new Exception("Invalid JSON data");
                             // Set the entity ID for the new Node record
-                            newValue.EntityId = entityId;
+                            newValue.TenantId = tenantId;
                             // Call the service to add the new Node to the database
                             await _nodeService.Add(newValue);
                         }
@@ -975,7 +975,7 @@ namespace EligibilityPlatform.Application.Services
                             // Deserialize the JSON data containing updated Node values
                             var newValue = JsonConvert.DeserializeObject<NodeCreateUpdateModel>(model.NewValueJson) ?? throw new Exception("Invalid JSON data");
                             // Set the entity ID for the Node update
-                            newValue.EntityId = entityId;
+                            newValue.TenantId = tenantId;
                             // Call the service to update the existing Node in the database
                             await _nodeService.Update(newValue);
                         }
@@ -987,7 +987,7 @@ namespace EligibilityPlatform.Application.Services
                             // Extract the Node ID from the deserialized object
                             var dtId = newValue.NodeId;
                             // Call the service to delete the Node from the database
-                            await _nodeService.Delete(entityId, dtId);
+                            await _nodeService.Delete(tenantId, dtId);
                         }
                         // Exit the Node case
                         break;
@@ -1033,7 +1033,7 @@ namespace EligibilityPlatform.Application.Services
                             // Deserialize the JSON data containing new Pcard values
                             var newValue = JsonConvert.DeserializeObject<PcardAddUpdateModel>(model.NewValueJson) ?? throw new Exception("Invalid JSON data");
                             // Set the entity ID for the new Pcard record
-                            newValue.EntityId = entityId;
+                            newValue.TenantId = tenantId;
                             // Call the service to add the new Pcard to the database
                             await _pcardService.Add(newValue);
                         }
@@ -1043,7 +1043,7 @@ namespace EligibilityPlatform.Application.Services
                             // Deserialize the JSON data containing updated Pcard values
                             var newValue = JsonConvert.DeserializeObject<PcardUpdateModel>(model.NewValueJson) ?? throw new Exception("Invalid JSON data");
                             // Set the entity ID for the Pcard update
-                            newValue.EntityId = entityId;
+                            newValue.TenantId = tenantId;
                             // Call the service to update the existing Pcard in the database
                             await _pcardService.Update(newValue);
                         }
@@ -1055,7 +1055,7 @@ namespace EligibilityPlatform.Application.Services
                             // Extract the Pcard ID from the deserialized object
                             var dtId = newValue.PcardId;
                             // Call the service to delete the Pcard from the database
-                            await _pcardService.Delete(entityId, dtId);
+                            await _pcardService.Delete(tenantId, dtId);
                         }
                         // Exit the Pcard case
                         break;
@@ -1063,35 +1063,35 @@ namespace EligibilityPlatform.Application.Services
                     // Process operations for the Product entity
                     case nameof(Product):
                         // Process Add operation for Product
-                        if (model.ActionName == "Add")
-                        {
-                            // Deserialize the JSON data containing new Product values
-                            var newValue = JsonConvert.DeserializeObject<ProductAddUpdateModel>(model.NewValueJson) ?? throw new Exception("Invalid JSON data");
-                            // Set the entity ID for the new Product record
-                            newValue.EntityId = entityId;
-                            // Call the service to add the new Product to the database
-                            await _productService.Add(newValue);
-                        }
+                        //if (model.ActionName == "Add")
+                        //{
+                        //    // Deserialize the JSON data containing new Product values
+                        //    var newValue = JsonConvert.DeserializeObject<ProductAddUpdateModel>(model.NewValueJson) ?? throw new Exception("Invalid JSON data");
+                        //    // Set the entity ID for the new Product record
+                        //    newValue.TenantId = tenantId;
+                        //    // Call the service to add the new Product to the database
+                        //    await _productService.Add(newValue);
+                        //}
                         // Process Update operation for Product
-                        else if (model.ActionName == "Update")
-                        {
-                            // Deserialize the JSON data containing updated Product values
-                            var newValue = JsonConvert.DeserializeObject<ProductAddUpdateModel>(model.NewValueJson) ?? throw new Exception("Invalid JSON data");
-                            // Set the entity ID for the Product update
-                            newValue.EntityId = entityId;
-                            // Call the service to update the existing Product in the database
-                            await _productService.Update(newValue);
-                        }
+                        // if (model.ActionName == "Update")
+                        //{
+                        //    // Deserialize the JSON data containing updated Product values
+                        //    var newValue = JsonConvert.DeserializeObject<ProductAddUpdateModel>(model.NewValueJson) ?? throw new Exception("Invalid JSON data");
+                        //    // Set the entity ID for the Product update
+                        //    newValue.TenantId = tenantId;
+                        //    // Call the service to update the existing Product in the database
+                        //    await _productService.Update(newValue);
+                        //}
                         // Process Delete operation for Product
-                        else if (model.ActionName == "Delete")
-                        {
-                            // Deserialize the JSON data containing the Product to be deleted
-                            var newValue = JsonConvert.DeserializeObject<ProductModel>(model.OldValueJson) ?? throw new Exception("Invalid JSON data");
-                            // Extract the Product ID from the deserialized object
-                            var dtId = newValue.ProductId;
-                            // Call the service to delete the Product from the database
-                            await _productService.Delete(entityId, dtId);
-                        }
+                        // if (model.ActionName == "Delete")
+                        //{
+                        //    // Deserialize the JSON data containing the Product to be deleted
+                        //    var newValue = JsonConvert.DeserializeObject<ProductModel>(model.OldValueJson) ?? throw new Exception("Invalid JSON data");
+                        //    // Extract the Product ID from the deserialized object
+                        //    var dtId = newValue.ProductId;
+                        //    // Call the service to delete the Product from the database
+                        //    await _productService.Delete(tenantId, dtId);
+                        //}
                         // Exit the Product case
                         break;
 
@@ -1102,7 +1102,7 @@ namespace EligibilityPlatform.Application.Services
                         {
                             // Deserialize the JSON data containing new ProductParam values
                             var newValue = JsonConvert.DeserializeObject<ProductParamAddUpdateModel>(model.NewValueJson) ?? throw new Exception("Invalid JSON data");
-                            newValue.EntityId = entityId;
+                            newValue.TenantId = tenantId;
                             // Call the service to add the new ProductParam to the database
                             await _productParamservice.Add(newValue);
                         }
@@ -1111,7 +1111,7 @@ namespace EligibilityPlatform.Application.Services
                         {
                             // Deserialize the JSON data containing updated ProductParam values
                             var newValue = JsonConvert.DeserializeObject<ProductParamAddUpdateModel>(model.NewValueJson) ?? throw new Exception("Invalid JSON data");
-                            newValue.EntityId = entityId;
+                            newValue.TenantId = tenantId;
                             // Call the service to update the existing ProductParam in the database
                             await _productParamservice.Update(newValue);
                         }
@@ -1123,42 +1123,42 @@ namespace EligibilityPlatform.Application.Services
                             var dtId = newValue.ProductId;
                             var parameterId = newValue.ParameterId;
                             // Call the service to delete the ProductParam from the database
-                            await _productParamservice.Delete(dtId, parameterId, entityId);
+                            await _productParamservice.Delete(dtId, parameterId, tenantId);
                         }
                         // Exit the ProductParam case
                         break;
 
                     // Process operations for the User entity
-                    case nameof(User):
-                        // Process Add operation for User
-                        if (model.ActionName == "Add")
-                        {
-                            // Deserialize the JSON data containing new User values
-                            var newValue = JsonConvert.DeserializeObject<UserAddModel>(model.NewValueJson) ?? throw new Exception("Invalid JSON data");
-                            newValue.EntityId = entityId;
-                            // Call the service to add the new User to the database with profile file
-                            await _userService.Add(newValue.UserProfileFile, newValue, newValue.UserName);
-                        }
-                        // Process Update operation for User
-                        else if (model.ActionName == "Update")
-                        {
-                            // Deserialize the JSON data containing updated User values
-                            var newValue = JsonConvert.DeserializeObject<UserEditModel>(model.NewValueJson) ?? throw new Exception("Invalid JSON data");
-                            newValue.EntityId = entityId;
-                            // Call the service to update the existing User in the database with profile file
-                            await _userService.Update(newValue.UserProfileFile, newValue, newValue.UserName);
-                        }
-                        // Process Delete operation for User
-                        else if (model.ActionName == "Delete")
-                        {
-                            // Deserialize the JSON data containing the User to be deleted
-                            var newValue = JsonConvert.DeserializeObject<UserGetModel>(model.OldValueJson) ?? throw new Exception("Invalid JSON data");
-                            var dtId = newValue.UserId;
-                            // Call the service to remove the User from the database
-                            await _userService.Remove(entityId, dtId);
-                        }
-                        // Exit the User case
-                        break;
+                    //case nameof(User):
+                    //    // Process Add operation for User
+                    //    if (model.ActionName == "Add")
+                    //    {
+                    //        // Deserialize the JSON data containing new User values
+                    //        var newValue = JsonConvert.DeserializeObject<UserAddModel>(model.NewValueJson) ?? throw new Exception("Invalid JSON data");
+                    //        newValue.TenantId = tenantId;
+                    //        // Call the service to add the new User to the database with profile file
+                    //        await _userService.Add(newValue.UserProfileFile, newValue, newValue.UserName);
+                    //    }
+                    //    // Process Update operation for User
+                    //    else if (model.ActionName == "Update")
+                    //    {
+                    //        // Deserialize the JSON data containing updated User values
+                    //        var newValue = JsonConvert.DeserializeObject<UserEditModel>(model.NewValueJson) ?? throw new Exception("Invalid JSON data");
+                    //        newValue.TenantId = tenantId;
+                    //        // Call the service to update the existing User in the database with profile file
+                    //        await _userService.Update(newValue.UserProfileFile, newValue, newValue.UserName);
+                    //    }
+                    //    // Process Delete operation for User
+                    //    else if (model.ActionName == "Delete")
+                    //    {
+                    //        // Deserialize the JSON data containing the User to be deleted
+                    //        var newValue = JsonConvert.DeserializeObject<UserGetModel>(model.OldValueJson) ?? throw new Exception("Invalid JSON data");
+                    //        var dtId = newValue.UserId;
+                    //        // Call the service to remove the User from the database
+                    //        await _userService.Remove(tenantId, dtId);
+                    //    }
+                    //    // Exit the User case
+                    //    break;
 
                     // Process operations for the ExceptionManagement entity
                     case nameof(ExceptionManagement):
@@ -1188,7 +1188,7 @@ namespace EligibilityPlatform.Application.Services
                                 newValue.ProductId = productIds;
                             }
                             // Call the service to add the new ExceptionManagement to the database
-                            await _exceptionManagement.Add(entityId, newValue);
+                            await _exceptionManagement.Add(tenantId, newValue);
                         }
                         // Process Update operation for ExceptionManagement
                         else if (model.ActionName == "Update")
@@ -1216,7 +1216,7 @@ namespace EligibilityPlatform.Application.Services
                                 newValue.ProductId = productIds;
                             }
                             // Call the service to update the existing ExceptionManagement in the database
-                            await _exceptionManagement.Update(entityId, newValue);
+                            await _exceptionManagement.Update(tenantId, newValue);
                         }
                         // Process Delete operation for ExceptionManagement
                         else if (model.ActionName == "Delete")
@@ -1224,7 +1224,7 @@ namespace EligibilityPlatform.Application.Services
                             // Deserialize the JSON data containing the ExceptionManagement to be deleted
                             var newValue = JsonConvert.DeserializeObject<ExceptionManagementModel>(model.OldValueJson) ?? throw new Exception("Invalid JSON data");
                             // Call the service to delete the ExceptionManagement from the database
-                            await _exceptionManagement.Delete(entityId, newValue.ExceptionManagementId);
+                            await _exceptionManagement.Delete(tenantId, newValue.ExceptionManagementId);
                         }
                         // Exit the ExceptionManagement case
                         break;
@@ -1302,7 +1302,7 @@ namespace EligibilityPlatform.Application.Services
                                 ["EruleId"] = jObj["Id"],
                                 ["EruleName"] = jObj["EruleName"],
                                 ["Description"] = jObj["EruleDesc"],
-                                ["EntityId"] = jObj["EntityId"],
+                                ["TenantId"] = jObj["TenantId"],
                                 ["IsActive"] = jObj["IsActive"],
                                 ["CreatedBy"] = jObj["CreatedBy"],
                                 //["UpdatedBy"] = jObj["UpdatedBy"]
@@ -1311,7 +1311,7 @@ namespace EligibilityPlatform.Application.Services
                             // Convert the transformed JSON to EruleMasterCreateUpdateModel
                             var newValue = transformed.ToObject<EruleMasterCreateUpodateModel>() ?? throw new Exception("Invalid JSON data");
                             // Call the service to add the new EruleMaster to the database
-                            await _eruleMasterService.Add(newValue, entityId);
+                            await _eruleMasterService.Add(newValue, tenantId);
                         }
                         // Process Update operation for EruleMaster
                         else if (model.ActionName == "Update")
@@ -1326,7 +1326,7 @@ namespace EligibilityPlatform.Application.Services
                                 ["EruleId"] = jObj["Id"],
                                 ["Name"] = jObj["EruleName"],
                                 ["Description"] = jObj["EruleDesc"],
-                                ["EntityId"] = jObj["EntityId"],
+                                ["TenantId"] = jObj["TenantId"],
                                 ["IsActive"] = jObj["IsActive"],
                                 ["CreatedBy"] = jObj["CreatedBy"],
                                 ["UpdatedBy"] = jObj["UpdatedBy"]
@@ -1335,59 +1335,59 @@ namespace EligibilityPlatform.Application.Services
                             // Convert the transformed JSON to EruleMasterCreateUpdateModel
                             var newValue = transformed.ToObject<EruleMasterCreateUpodateModel>() ?? throw new Exception("Invalid JSON data");
                             // Call the service to update the existing EruleMaster in the database
-                            await _eruleMasterService.Edit(newValue, entityId);
+                            await _eruleMasterService.Edit(newValue, tenantId);
                         }
                         // Exit the EruleMaster case
                         break;
 
-                    // Process operations for the SecurityGroup entity
-                    case nameof(SecurityGroup):
-                        // Process Add operation for SecurityGroup
+                    // Process operations for the SecurityRole entity
+                    case nameof(SecurityRole):
+                        // Process Add operation for SecurityRole
                         if (model.ActionName == "Add")
                         {
-                            // Deserialize the JSON data containing new SecurityGroup values
-                            var newValue = JsonConvert.DeserializeObject<SecurityGroupUpdateModel>(model.NewValueJson) ?? throw new Exception("Invalid JSON data");
-                            // Call the service to add the new SecurityGroup to the database
-                            await _securityGroupService.Add(newValue);
+                            // Deserialize the JSON data containing new SecurityRole values
+                            var newValue = JsonConvert.DeserializeObject<SecurityRoleUpdateModel>(model.NewValueJson) ?? throw new Exception("Invalid JSON data");
+                            // Call the service to add the new SecurityRole to the database
+                            await _securityRoleService.Add(newValue);
                         }
-                        // Process Update operation for SecurityGroup
+                        // Process Update operation for SecurityRole
                         else if (model.ActionName == "Update")
                         {
-                            // Deserialize the JSON data containing updated SecurityGroup values
-                            var newValue = JsonConvert.DeserializeObject<SecurityGroupUpdateModel>(model.NewValueJson) ?? throw new Exception("Invalid JSON data");
-                            // Call the service to update the existing SecurityGroup in the database
-                            await _securityGroupService.Update(newValue);
+                            // Deserialize the JSON data containing updated SecurityRole values
+                            var newValue = JsonConvert.DeserializeObject<SecurityRoleUpdateModel>(model.NewValueJson) ?? throw new Exception("Invalid JSON data");
+                            // Call the service to update the existing SecurityRole in the database
+                            await _securityRoleService.Update(newValue);
                         }
-                        // Process Delete operation for SecurityGroup
+                        // Process Delete operation for SecurityRole
                         else if (model.ActionName == "Delete")
                         {
-                            // Deserialize the JSON data containing the SecurityGroup to be deleted
-                            var newValue = JsonConvert.DeserializeObject<SecurityGroupModel>(model.OldValueJson) ?? throw new Exception("Invalid JSON data");
-                            // Call the service to remove the SecurityGroup from the database
-                            await _securityGroupService.Remove(newValue.GroupId);
+                            // Deserialize the JSON data containing the SecurityRole to be deleted
+                            var newValue = JsonConvert.DeserializeObject<SecurityRoleModel>(model.OldValueJson) ?? throw new Exception("Invalid JSON data");
+                            // Call the service to remove the SecurityRole from the database
+                            await _securityRoleService.Remove(newValue.RoleId);
                         }
-                        // Exit the SecurityGroup case
+                        // Exit the SecurityRole case
                         break;
 
-                    // Process operations for the UserGroup entity
-                    case nameof(UserGroup):
-                        // Process Add operation for UserGroup
+                    // Process operations for the UserRole entity
+                    case nameof(UserRole):
+                        // Process Add operation for UserRole
                         if (model.ActionName == "Add")
                         {
-                            // Deserialize the JSON data containing new UserGroup values
-                            var newValue = JsonConvert.DeserializeObject<UserGroupCreateUpdateModel>(model.NewValueJson) ?? throw new Exception("Invalid JSON data");
-                            // Call the service to add the new UserGroup to the database
-                            await _userGroupService.Add(newValue);
+                            // Deserialize the JSON data containing new UserRole values
+                            var newValue = JsonConvert.DeserializeObject<UserRoleCreateUpdateModel>(model.NewValueJson) ?? throw new Exception("Invalid JSON data");
+                            // Call the service to add the new UserRole to the database
+                            await _userRoleService.Add(newValue);
                         }
-                        // Process Delete operation for UserGroup
+                        // Process Delete operation for UserRole
                         else if (model.ActionName == "Delete")
                         {
-                            // Deserialize the JSON data containing the UserGroup to be deleted
-                            var newValue = JsonConvert.DeserializeObject<UserGroupModel>(model.OldValueJson) ?? throw new Exception("Invalid JSON data");
-                            // Call the service to remove the UserGroup from the database
-                            await _userGroupService.RemoveUserGroup(newValue.UserId, newValue.GroupId);
+                            // Deserialize the JSON data containing the UserRole to be deleted
+                            var newValue = JsonConvert.DeserializeObject<UserRoleModel>(model.OldValueJson) ?? throw new Exception("Invalid JSON data");
+                            // Call the service to remove the UserRole from the database
+                            await _userRoleService.RemoveUserRole(newValue.UserId, newValue.RoleId);
                         }
-                        // Exit the UserGroup case
+                        // Exit the UserRole case
                         break;
                     case nameof(ApiParameter):
                         // Process Add operation for UserGroup
@@ -1451,3 +1451,4 @@ namespace EligibilityPlatform.Application.Services
         }
     }
 }
+

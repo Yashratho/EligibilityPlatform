@@ -1,7 +1,7 @@
-﻿using EligibilityPlatform.Domain.Entities;
-using EligibilityPlatform.Domain.Models;
+﻿using MEligibilityPlatform.Domain.Entities;
+using MEligibilityPlatform.Domain.Models;
 
-namespace EligibilityPlatform.Application.Services.Inteface
+namespace MEligibilityPlatform.Application.Services.Interface
 {
     /// <summary>
     /// Service interface for API parameters management operations.
@@ -13,7 +13,7 @@ namespace EligibilityPlatform.Application.Services.Inteface
         /// Retrieves all API parameters.
         /// </summary>
         /// <returns>A list of <see cref="ApiParametersListModel"/> objects containing all API parameters.</returns>
-        List<ApiParametersListModel> GetAll();
+        List<ApiParametersListModel> GetAll(int tenantID);
 
         /// <summary>
         /// Retrieves a specific API parameter by its identifier.

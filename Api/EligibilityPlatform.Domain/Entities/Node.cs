@@ -1,22 +1,22 @@
-﻿namespace EligibilityPlatform.Domain.Entities;
+﻿namespace MEligibilityPlatform.Domain.Entities;
 
-public partial class Node
+public partial class Node : ITenantEntity
 {
     public int NodeId { get; set; }
 
-    public string? NodeName { get; set; }
+    public string? NodeName { get; set; } = string.Empty;
 
     public string? Code { get; set; }
 
     public string? NodeDesc { get; set; }
 
-    public string? NodeUrl { get; set; }
+    public string NodeUrl { get; set; } = string.Empty;
 
     public string? ApiuserName { get; set; }
 
     public string? Apipassword { get; set; }
 
-    public int EntityId { get; set; }
+    public int TenantId { get; set; }
 
     public string UrlType { get; set; } = null!;
 
@@ -48,7 +48,7 @@ public partial class Node
 
     public string AuthSettings { get; set; } = null!;
 
-    public virtual Entity? Entity { get; set; }
+    //public virtual Entity? Entity { get; set; }
 
     public virtual ICollection<NodeApi> NodeApis { get; set; } = [];
 

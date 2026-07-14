@@ -25,7 +25,7 @@
             [disabled]="isLoading">
             <mat-icon *ngIf="!isLoading">login</mat-icon>
             <mat-spinner *ngIf="isLoading" diameter="20" class="btn-spinner"></mat-spinner>
-            <span>{{ isLoading ? ('Redirecting...' | translate) : ('Login with Keycloak' | translate) }}</span>
+            <span>{{ isLoading ? ('Redirecting...' | translate) : ('Login ' | translate) }}</span>
           </button>
         </div>
 

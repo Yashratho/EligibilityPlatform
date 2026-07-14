@@ -15,9 +15,10 @@ import { UtilityService } from '../../../../core/services/utility/utils';
 import { AuthService } from '../../../../core/services/auth/auth.service';
 //import { ValidatorDialogComponent } from '../../../../core/components/validator-dialog/validator-dialog.component';
 import { ValidationDialogService } from '../../../../core/services/setting/validation-dialog.service';
-import { RolesService } from '../../../../core/services/setting/role.service';
+import { PermissionsService } from '../../../../core/services/setting/permission.service';
 import { ExceptionManagementService } from '../../../../core/services/setting/exception-management.service';
 import { AbstractControl, ValidationErrors, ValidatorFn } from '@angular/forms';
+import { TranslateService } from '@ngx-translate/core';
 
 export function optionalValidToValidator(): ValidatorFn {
   return (control: AbstractControl): ValidationErrors | null => {
@@ -51,7 +52,9 @@ export interface RulesRecord {
   templateUrl: './rules.component.html',
   styleUrl: './rules.component.scss'
 })
+
 export class RulesComponent {
+
   @ViewChild('formSection') formSection!: ElementRef;
 
   @ViewChild('tableChild') tableChild!: TableComponent;
@@ -119,18 +122,6 @@ export class RulesComponent {
   editselectedRule: boolean = false;
   EditEruleMaster: boolean = false;
   parentRules: any[] = [];
-  exceptions: any[] = [
-    { exceptionID: 17, exceptionName: "For Product" },
-    { exceptionID: 18, exceptionName: "string" },
-    { exceptionID: 19, exceptionName: "gdfg" },
-    { exceptionID: 20, exceptionName: "gsdf" },
-    { exceptionID: 21, exceptionName: "test" },
-    { exceptionID: 22, exceptionName: "test Updated" },
-    { exceptionID: 25, exceptionName: "test" },
-    { exceptionID: 28, exceptionName: "age exception" },
-    { exceptionID: 30, exceptionName: "Corporate Gurantee" },
-    { exceptionID: 31, exceptionName: "Age Exception" }
-  ];
 
 
   constructor(
@@ -142,11 +133,13 @@ export class RulesComponent {
     private validationDialogService: ValidationDialogService,
     private dialog: MatDialog,
     private utilityService: UtilityService,
-    private rolesService: RolesService,
-    private exceptionsService: ExceptionManagementService
+    private PermissionsService: PermissionsService,
+    private exceptionsService: ExceptionManagementService,
+    private translate: TranslateService
   ) {
 
   }
+
   ngAfterViewInit(): void {
     // Assign paginator and sort AFTER the view initializes
     this.dataSource.paginator = this.paginator;
@@ -201,8 +194,8 @@ export class RulesComponent {
     });
   }
 
-  hasPermission(roleId: number): boolean {
-    return this.rolesService.hasPermission(roleId);
+  hasPermission(permissionId: string): boolean {
+    return this.PermissionsService.hasPermission(permissionId);
   }
 
   isRangeOperator(): boolean {
@@ -261,30 +254,13 @@ export class RulesComponent {
     return matchedIds;
   }
 
-  toggleColumn(column: string, afterColumn: string) {
-    const index = this.rulesColumnsAry.indexOf(column);
-
-    if (index > -1) {
-      // Remove column if already visible
-      this.rulesColumnsAry.splice(index, 1);
-    } else {
-      // Find the index of the afterColumn and insert right after it
-      const afterIndex = this.rulesColumnsAry.indexOf(afterColumn);
-      if (afterIndex !== -1) {
-        this.rulesColumnsAry.splice(afterIndex + 1, 0, column);
-      } else {
-        this.rulesColumnsAry.push(column); // Default push if not found
-      }
-    }
-
-    this.rulesColumnsAry = [...this.rulesColumnsAry]; // Ensure reactivity
-  }
   addNewVersion(rule: any) {
     this.IfAddNewVersion = true;
     this.IEditRuleVersion = false;
     this.formVisible = true;
 
     const latestVersion = rule.versions && rule.versions.length > 0 ? rule.versions[0] : null;
+    const today = new Date().toISOString().substring(0, 10);
 
     // Patch base rule information (from EruleMaster)
     this.expressionForm.patchValue({
@@ -292,8 +268,8 @@ export class RulesComponent {
       name: rule.eruleName || '',
       eruleMasterId: Number(rule.eruleMasterId),
       description: rule.description || '',
-      validFrom: latestVersion?.validFrom ? this.formatDateForInput(latestVersion.validFrom) : null,
-      validTo: latestVersion?.validTo ? this.formatDateForInput(latestVersion.validTo) : null,
+      validFrom: this.formatDateForInputUTC(today),
+      validTo: null,
       expshown: latestVersion?.expShown || '',
       factorName: latestVersion?.factorName || '',
       expression: ''
@@ -719,7 +695,8 @@ export class RulesComponent {
           duration: 3000,
           horizontalPosition: 'right',
           verticalPosition: 'top',
-        });      }
+        });
+      }
     });
   }
   fetchParametersList() {
@@ -773,22 +750,22 @@ export class RulesComponent {
     })
   }
 
-  fetchAllExceptions() {
-    this.exceptionsService.getExceptionList().subscribe({
-      next: (response) => {
-        if (response.isSuccess) {
-          this.exceptions = response.data.map((exc: any) => ({ ...exc, exceptionID: Number(exc.exceptionID) }));
-        }
-      }, error: (error) => {
-        this._snackBar.open(error.message, 'Close', {
-          duration: 3000,
-          horizontalPosition: 'right',
-          verticalPosition: 'top',
-        });
-        console.log("rules :", error)
-      }
-    })
-  }
+  // fetchAllExceptions() {
+  //   this.exceptionsService.getExceptionList().subscribe({
+  //     next: (response) => {
+  //       if (response.isSuccess) {
+  //         this.exceptions = response.data.map((exc: any) => ({ ...exc, exceptionID: Number(exc.exceptionID) }));
+  //       }
+  //     }, error: (error) => {
+  //       this._snackBar.open(error.message, 'Close', {
+  //         duration: 3000,
+  //         horizontalPosition: 'right',
+  //         verticalPosition: 'top',
+  //       });
+  //       console.log("rules :", error)
+  //     }
+  //   })
+  // }
   editRuleMaster(payload: any) {
     this.IfAddNewVersion = false;
     this.IEditRuleVersion = false;
@@ -808,16 +785,17 @@ export class RulesComponent {
     }, 0);
   }
   UpdateEruleMaster(payload: any) {
+    console.log("payload", payload)
     const nameControl = this.expressionForm.get('name');
     if (nameControl?.invalid) {
       nameControl.markAsTouched();
       return;
     }
-    this.authService.currentUser$.subscribe((user) => {
-      this.loggedInUser = user;
-    });
+    // this.authService.currentUser$.subscribe((user) => {
+    //   this.loggedInUser = user;
+    // });
     payload.eruleName = payload.name.trim()
-    payload.updatedBy = this.loggedInUser.user.userName;
+    // payload.updatedBy = this.loggedInUser.user.userName;
 
     payload.EruleId = payload.eruleMasterId
     this.ruleService.editNewERuleMaster(payload).subscribe({
@@ -847,10 +825,9 @@ export class RulesComponent {
     this.authService.currentUser$.subscribe((user) => {
       this.loggedInUser = user;
     });
- 
+
     payload.eruleName = payload.name.trim()
-    payload.createdBy = this.loggedInUser.user.userName;
-    payload.updatedBy = this.loggedInUser.user.userName;
+
     this.ruleService.addNewEruleMaster(payload).subscribe({
       next: (response) => {
         this._snackBar.open(response.message, 'Okay', {
@@ -879,11 +856,10 @@ export class RulesComponent {
     this.IfAddNewVersion = false
     const formValue = this.expressionForm.value;
     payload.eruleMasterId = formValue.eruleMasterId
- 
-    payload.createdBy = this.loggedInUser.user.userName;
-    payload.updatedBy = this.loggedInUser.user.userName;
-    payload.validFrom = formValue.validFrom ? new Date(formValue.validFrom).toISOString() : null;
-    payload.validTo = formValue.validTo ? new Date(formValue.validTo).toISOString() : null;
+
+
+    payload.validFrom = formValue.validFrom ? this.toUTCDateString(formValue.validFrom) : null;
+    payload.validTo = formValue.validTo ? this.toUTCDateString(formValue.validTo) : null;
     this.ruleService.addNewRule(payload).subscribe({
       next: (response) => {
         this._snackBar.open(response.message, 'Okay', {
@@ -910,10 +886,8 @@ export class RulesComponent {
     }
 
     //payload.expression = this.expressionForm.value.expshown;
-    payload.createdBy = this.createdBy;
-    payload.updatedBy = this.loggedInUser.user.userName;
-    payload.validFrom = this.expressionForm.value.validFrom;
-    payload.validTo = this.expressionForm.value.validTo;
+    payload.validFrom = this.expressionForm.value.validFrom ? this.toUTCDateString(this.expressionForm.value.validFrom) : null;
+    payload.validTo = this.expressionForm.value.validTo ? this.toUTCDateString(this.expressionForm.value.validTo) : null;
     this.ruleService.updateExistingRule(payload).subscribe({
       next: (response) => {
         this._snackBar.open(response.message, 'Okay', {
@@ -934,48 +908,93 @@ export class RulesComponent {
   }
 
   deleteRule(id: number) {
-    this.ruleService.deleteSingleRule(id).subscribe({
-      next: (response) => {
-        this._snackBar.open(response.message, 'Okay', {
-          horizontalPosition: 'right',
-          verticalPosition: 'top', duration: 3000
-        });
-        this.refreshRules();
-      },
-      error: (error) => {
-        this._snackBar.open(error, 'Okay', {
-          horizontalPosition: 'right',
-          verticalPosition: 'top', duration: 3000
-        });
+
+    const dialogRef = this.dialog.open(DeleteDialogComponent, {
+      data: {
+        title: this.translate.instant('Confirm'),
+        message: this.translate.instant('Are you sure you want to delete this rule?')
       }
-    })
+    });
+
+    dialogRef.afterClosed().subscribe(result => {
+
+      if (!result?.delete) return;
+
+      this.ruleService.deleteSingleRule(id).subscribe({
+        next: (response) => {
+
+          this._snackBar.open(response.message, 'Okay', {
+            horizontalPosition: 'right',
+            verticalPosition: 'top',
+            duration: 3000
+          });
+
+          if (response.isSuccess) {
+            this.refreshRules();
+          }
+
+        },
+        error: (error) => {
+          this._snackBar.open(
+            error?.error?.message || error.message || 'Something went wrong.',
+            'Okay',
+            {
+              horizontalPosition: 'right',
+              verticalPosition: 'top',
+              duration: 3000
+            }
+          );
+        }
+      });
+
+    });
   }
   deleteEruleMaster(Erule: any) {
 
-    const confirmDelete = window.confirm(
-      `Are you sure you want to delete the Rule: "${Erule.eruleName}"?`
-    );
-    if (confirmDelete) {
+    const dialogRef = this.dialog.open(DeleteDialogComponent, {
+      data: {
+        title: this.translate.instant('Confirm'),
+        message: this.translate.instant('Are you sure you want to delete the Rule: "{{ruleName}}"?', { ruleName: Erule.eruleName })
+      }
+    });
+
+    dialogRef.afterClosed().subscribe(result => {
+
+      if (!result?.delete) return;
 
       this.ruleService.deleteEruleMaster(Erule.eruleMasterId).subscribe({
         next: (response) => {
+
           this._snackBar.open(response.message, 'Okay', {
             horizontalPosition: 'right',
-            verticalPosition: 'top', duration: 3000
+            verticalPosition: 'top',
+            duration: 3000
           });
-          this.refreshRules();
-          this.selectedRules.clear();
-          this.cancelEvent();
+
+          if (response.isSuccess) {
+            this.refreshRules();
+            this.selectedRules.clear();
+            this.cancelEvent();
+          }
+
         },
         error: (error) => {
-          this._snackBar.open(error.message, 'Okay', {
-            horizontalPosition: 'right',
-            verticalPosition: 'top', duration: 3000
-          });
+
+          this._snackBar.open(
+            error?.error?.message || error.message || 'Something went wrong.',
+            'Okay',
+            {
+              horizontalPosition: 'right',
+              verticalPosition: 'top',
+              duration: 3000
+            }
+          );
+
           this.selectedRules.clear();
         }
-      })
-    }
+      });
+
+    });
   }
   selectedRules = new Set<any>();
 
@@ -1062,7 +1081,7 @@ export class RulesComponent {
     });
 
     this.paginatedRules = filteredRules;
-    this.dataSource.data=filteredRules
+    this.dataSource.data = filteredRules
 
     if (this.dataSource.paginator) {
       this.dataSource.paginator.firstPage();
@@ -1178,8 +1197,8 @@ export class RulesComponent {
       isExceptionRule: event.isExceptionRule,
       exceptionId: event.exceptionId,
       parentRuleId: event.parentEruleId,
-      validFrom: event.validFrom ? this.formatDateForInput(event.validFrom) : null,
-      validTo: event.validTo ? this.formatDateForInput(event.validTo) : null
+      validFrom: event.validFrom ? this.formatDateForInputUTC(event.validFrom) : null,
+      validTo: event.validTo ? this.formatDateForInputUTC(event.validTo) : null,
     });
 
     this.eruleId = event.eruleId;
@@ -1277,26 +1296,60 @@ export class RulesComponent {
   }
 
   deleteRecord(event: any) {
-    if (confirm(`Are you sure you want to delete Rule: "${event.version}"?`)) {
+
+    const dialogRef = this.dialog.open(DeleteDialogComponent, {
+      data: {
+        title: this.translate.instant('Confirm'),
+        message: this.translate.instant('Are you sure you want to delete Rule Version: "{{version}}"?', { version: event.version })
+      }
+    });
+
+    dialogRef.afterClosed().subscribe(result => {
+
+      if (!result?.delete) return;
+
       this.ruleService.deleteSingleRule(event.eruleId).subscribe({
         next: (response) => {
+
           this._snackBar.open(response.message, 'Okay', {
             horizontalPosition: 'right',
-            verticalPosition: 'top', duration: 3000
+            verticalPosition: 'top',
+            duration: 3000
           });
-          this.refreshRules();
+
+          if (response.isSuccess) {
+            this.refreshRules();
+          }
+
         },
         error: (error) => {
-          this._snackBar.open(error, 'Okay', {
-            horizontalPosition: 'right',
-            verticalPosition: 'top', duration: 3000
-          });
+          this._snackBar.open(
+            error?.error?.message || error.message || 'Something went wrong.',
+            'Okay',
+            {
+              horizontalPosition: 'right',
+              verticalPosition: 'top',
+              duration: 3000
+            }
+          );
         }
-      })
-    }
+      });
 
+    });
   }
-
+  private toUTCDateString(dateStr: string | null): string | null {
+    if (!dateStr) return null;
+    const [year, month, day] = dateStr.split('-').map(Number);
+    const utcDate = new Date(Date.UTC(year, month - 1, day)); // construct in UTC
+    return utcDate.toISOString(); // always "YYYY-MM-DDT00:00:00.000Z"
+  }
+  private formatDateForInputUTC(date: string | Date): string {
+    const d = new Date(date);
+    const year = d.getUTCFullYear();
+    const month = ('0' + (d.getUTCMonth() + 1)).slice(-2);
+    const day = ('0' + d.getUTCDate()).slice(-2);
+    return `${year}-${month}-${day}`;
+  }
   tableRowAction(event: { action: string; data: any }): void {
     if (event.action === 'edit') {
       this.isInsertNewRecord = false;
@@ -1314,7 +1367,7 @@ export class RulesComponent {
         const parameter = this.parameters[i];
         if (event.data.expshown.includes(parameter.parameterName)) {
           lastMatchingParameterId = parameter.parameterId;
-          break; 
+          break;
         }
       }
 
@@ -2114,6 +2167,7 @@ export class RulesComponent {
 
   onFileSelected(event: any): void {
     this.selectedFile = event.target.files[0];
+    event.target.value = '';
     if (this.selectedFile) {
       this.importRules(this.selectedFile);
     } else {
@@ -2126,13 +2180,13 @@ export class RulesComponent {
   }
 
   importRules(selectedFile: File) {
-    this.authService.currentUser$.subscribe((user) => {
-      this.loggedInUser = user;
-    });
-    this.createdBy = this.loggedInUser.user.userName;
+    // this.authService.currentUser$.subscribe((user) => {
+    //   this.loggedInUser = user;
+    // });
+    // this.createdBy = this.loggedInUser.user.userName;
     this.isUploading = true;
     this.message = "Uploading file, please wait...";
-    this.ruleService.importRule(selectedFile, this.createdBy).subscribe({
+    this.ruleService.importRule(selectedFile).subscribe({
       next: (response) => {
         this.isUploading = false;
         this.deleteKeyForMultiple = 'eruleId';
@@ -2187,7 +2241,8 @@ export class RulesComponent {
 
   exportRules() {
     const selectedIds = Array.from(this.selection).map(row => row.eruleId);
-    this.ruleService.exportRules(selectedIds).subscribe({
+    const searchTerm = selectedIds.length === 0 ? (this.searchTerm || '').trim() : '';
+    this.ruleService.exportRules(selectedIds, searchTerm).subscribe({
       next: (response: Blob) => {
         console.log('Blob resp: ', response);
         const url = window.URL.createObjectURL(response);
@@ -2222,14 +2277,25 @@ export class RulesComponent {
       next: (response) => {
         const rules = response.data;
 
+        // Create lookup maps for Rule IDs
+        const ruleNameMap: { [id: string]: string } = {};
+        const ruleExpMap: { [id: string]: string } = {};
+
         rules.forEach((rule: any) => {
-          expressionWithPNames = expressionWithPNames.replaceAll(String(rule.eruleId), rule.expShown);
-          expressionWithPIDs = expressionWithPIDs.replaceAll(String(rule.eruleId), rule.expression);
+          if (rule.eruleId) {
+            ruleNameMap[rule.eruleId.toString()] = rule.expShown || '';
+            ruleExpMap[rule.eruleId.toString()] = rule.expression || '';
+          }
         });
+
+        // Use boundary-safe replacement
+        const boundaryRegex = /\b(\d+)\b/g;
+        expressionWithPNames = expressionWithPNames.replace(boundaryRegex, (match: string) => ruleNameMap[match] || match);
+        expressionWithPIDs = expressionWithPIDs.replace(boundaryRegex, (match: string) => ruleExpMap[match] || match);
 
         return { expressionWithPIDs, expressionWithPNames };
       },
-      error: (error) => {
+      error: (error: any) => {
         this._snackBar.open(error, 'Okay', {
           horizontalPosition: 'right',
           verticalPosition: 'top',
@@ -2243,23 +2309,32 @@ export class RulesComponent {
 
   openValidatorDialog(entity: any) {
     this.parameterService.getParameters().subscribe({
-      next: (resp) => {
+      next: (resp: any) => {
+        const allParameters = resp.data;
+        const expressionToValidate = entity.Expshown || '';
+
+        // Filter parameters to only show those that appear in the expression
+        const filteredParameters = allParameters.filter((param: any) => {
+          const paramNameRegex = new RegExp(`\\b${param.parameterName}\\b`, 'i');
+          return paramNameRegex.test(expressionToValidate);
+        });
+
         this.validationDialogService.openValidationDialog({
           actionType: 'exits',
-          expshown: entity.Expshown,
-          parameters: resp.data,
+          expshown: expressionToValidate,
+          parameters: filteredParameters,
           expression: entity.expression,
           validationType: 'ERule',
           valideeId: entity.eruleId
-        })
+        });
       },
-      error: (error) => {
+      error: (error: any) => {
         this._snackBar.open(error, 'Okay', {
           horizontalPosition: 'right',
           verticalPosition: 'top', duration: 10000
         });
       }
-    })
+    });
   }
 
   openValidatorDialogAdd(expshown: any) {
@@ -2305,26 +2380,37 @@ export class RulesComponent {
       expshown = this.expressionForm.value.expshown;
     }
     this.parameterService.getParameters().subscribe({
-      next: (resp) => {
+      next: (resp: any) => {
+        const allParameters = resp.data;
+        const expressionToValidate = expshown || '';
+
+        // Filter parameters to only show those that appear in the expression
+        const filteredParameters = allParameters.filter((param: any) => {
+          const paramNameRegex = new RegExp(`\\b${param.parameterName}\\b`, 'i');
+          return paramNameRegex.test(expressionToValidate);
+        });
+
         this.validationDialogService.openValidationDialog({
           actionType: 'form',
-          expshown: expshown,
-          parameters: resp.data,
+          expshown: expressionToValidate,
+          parameters: filteredParameters,
           expression: expressionExp,
           validationType: 'ERule',
           valideeId: this.eruleId
-        })
+        });
       },
-      error: (error) => {
+      error: (error: any) => {
         this._snackBar.open(error, 'Okay', {
           horizontalPosition: 'right',
           verticalPosition: 'top', duration: 3000
         });
       }
-    })
+    });
   }
   paginatedRules: any[] = [];
   loadParentRules() {
+    this.isLoading = true;
+
     this.ruleService.getRulesList().subscribe({
       next: (response: any) => {
         if (response.isSuccess) {
@@ -2355,6 +2441,8 @@ export class RulesComponent {
 
           // Initialize pagination after fetching data
           setTimeout(() => this.initPagination(), 0);
+          this.isLoading = false;
+
         }
       }
     });
@@ -2379,3 +2467,6 @@ export class RulesComponent {
     this.paginatedRules = this.parentRules.slice(startIndex, endIndex);
   }
 }
+
+
+

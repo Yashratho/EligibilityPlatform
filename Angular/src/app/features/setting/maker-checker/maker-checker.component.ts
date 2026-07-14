@@ -1,4 +1,5 @@
 import { AfterViewInit, Component, effect, inject, OnInit, Signal, ViewChild } from '@angular/core';
+import { TranslateService } from '@ngx-translate/core';
 
 //import { Observable } from 'rxjs';
 import { MakerChecker, MakerCheckerService } from '../../../core/services/setting/makerchecker.service';
@@ -8,7 +9,7 @@ import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTableDataSource } from '@angular/material/table';
 import { MatDialog } from '@angular/material/dialog';
 import { MakerCheckerDetailsDialogComponent } from './maker-checker-details-dialog/maker-checker-details-dialog.component';
-import { RolesService } from '../../../core/services/setting/role.service';
+import { PermissionsService } from '../../../core/services/setting/permission.service';
 
 @Component({
   selector: 'app-maker-checker',
@@ -24,12 +25,16 @@ export class MakerCheckerComponent implements OnInit, AfterViewInit {
   statusList: Signal<{ id: number; name: string }[]> = this.service.statusList;
   displayedColumns: string[] = ['makerCheckerId', 'tableName', 'actionName', 'status', 'actions'];
   dataSource = new MatTableDataSource<MakerChecker>([]); // Initialize empty data source
+  isLoading: boolean = false;
+  message: string = this.translate.instant("Loading data, please wait...")
+  isUploading: boolean = false;
+  isDownloading: boolean = false;
 
-  constructor(private dialog: MatDialog, private Makerservice: MakerCheckerService, private rolesService: RolesService) {
+  constructor(private dialog: MatDialog, private Makerservice: MakerCheckerService, private PermissionsService: PermissionsService, private translate: TranslateService) {
   }
 
-  hasPermission(roleId: number): boolean {
-    return this.rolesService.hasPermission(roleId);
+  hasPermission(permissionId: string): boolean {
+    return this.PermissionsService.hasPermission(permissionId);
   }
 
   ngAfterViewInit(): void {
@@ -47,6 +52,7 @@ export class MakerCheckerComponent implements OnInit, AfterViewInit {
   }
 
   loadData(): void {
+    this.isLoading = true;
     this.Makerservice.getAll().subscribe(response => {
       if (response && Array.isArray(response.data)) {
         // Extract `data` array and filter out "Approved" records
@@ -65,8 +71,10 @@ export class MakerCheckerComponent implements OnInit, AfterViewInit {
         // Re-attach paginator and sorting
         this.dataSource.paginator = this.paginator;
         this.dataSource.sort = this.sort;
+        this.isLoading = false;
       } else {
         console.error("Invalid response format:", response);
+        this.isLoading = false;
       }
     });
   }
@@ -100,9 +108,9 @@ export class MakerCheckerComponent implements OnInit, AfterViewInit {
         ...row,
         isMakerChecker: true,
         fromhistory: false
-        
+
       }
-    
+
     });
     dialogRef.afterClosed().subscribe(result => {
       //if (result?.action) {
@@ -112,3 +120,6 @@ export class MakerCheckerComponent implements OnInit, AfterViewInit {
     });
   }
 }
+
+
+

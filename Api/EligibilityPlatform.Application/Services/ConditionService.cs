@@ -1,10 +1,10 @@
-﻿using AutoMapper;
-using EligibilityPlatform.Application.Services.Inteface;
-using EligibilityPlatform.Application.UnitOfWork;
-using EligibilityPlatform.Domain.Entities;
-using EligibilityPlatform.Domain.Models;
+﻿using MapsterMapper;
+using MEligibilityPlatform.Application.Services.Interface;
+using MEligibilityPlatform.Application.UnitOfWork;
+using MEligibilityPlatform.Domain.Entities;
+using MEligibilityPlatform.Domain.Models;
 
-namespace EligibilityPlatform.Application.Services
+namespace MEligibilityPlatform.Application.Services
 {
     /// <summary>
     /// Initializes a new instance of the <see cref="ConditionService"/> class.
@@ -51,7 +51,7 @@ namespace EligibilityPlatform.Application.Services
         public List<ConditionModel> GetAll()
         {
             // Retrieves all condition entities from the repository
-            var conditions = _uow.ConditionRepository.GetAll();
+            var conditions = _uow.ConditionRepository.GetAll().ToList();
             // Maps the condition entities to ConditionModel objects and returns the list
             return _mapper.Map<List<ConditionModel>>(conditions);
         }

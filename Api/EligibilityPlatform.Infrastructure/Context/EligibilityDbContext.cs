@@ -1,7 +1,7 @@
-﻿using EligibilityPlatform.Domain.Entities;
+﻿using MEligibilityPlatform.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 
-namespace EligibilityPlatform.Infrastructure.Context;
+namespace MEligibilityPlatform.Infrastructure.Context;
 
 public partial class EligibilityDbContext : DbContext
 {
@@ -53,7 +53,7 @@ public partial class EligibilityDbContext : DbContext
 
     public virtual DbSet<Factor> Factors { get; set; }
 
-    public virtual DbSet<GroupRole> GroupRoles { get; set; }
+    public virtual DbSet<RolePermission> RolePermissions { get; set; }
 
     public virtual DbSet<HistoryEc> HistoryEcs { get; set; }
 
@@ -92,17 +92,17 @@ public partial class EligibilityDbContext : DbContext
 
     public virtual DbSet<ProductParam> ProductParams { get; set; }
 
-    public virtual DbSet<Role> Roles { get; set; }
+    public virtual DbSet<Permission> Permissions { get; set; }
 
     public virtual DbSet<Screen> Screens { get; set; }
 
-    public virtual DbSet<SecurityGroup> SecurityGroups { get; set; }
+    public virtual DbSet<SecurityRole> SecurityRoles { get; set; }
 
     public virtual DbSet<Setting> Settings { get; set; }
 
     public virtual DbSet<User> Users { get; set; }
 
-    public virtual DbSet<UserGroup> UserGroups { get; set; }
+    public virtual DbSet<UserRole> UserRoles { get; set; }
 
     public virtual DbSet<UserStatus> UserStatuses { get; set; }
 
@@ -111,6 +111,8 @@ public partial class EligibilityDbContext : DbContext
     public virtual DbSet<ProductCapAmount> ProductCapAmounts { get; set; }
     public virtual DbSet<RejectionReasons> RejectionReasons { get; set; }
     public virtual DbSet<IntegrationApiEvaluation> IntegrationApiEvaluation { get; set; }
+    public virtual DbSet<SystemParameter> SystemParameters { get; set; }
+    public virtual DbSet<ParameterBinding> ParameterBindings { get; set; }
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<AmountEligibility>(entity =>
@@ -131,6 +133,7 @@ public partial class EligibilityDbContext : DbContext
         modelBuilder.Entity<ApiParameter>(entity =>
         {
             entity.HasKey(e => e.ApiParamterId);
+            entity.HasIndex(e => e.TenantId, "IX_ApiParameter_TenantId");
 
             entity.HasIndex(e => e.ApiId, "IX_ApiParameters_ApiId");
 
@@ -175,6 +178,7 @@ public partial class EligibilityDbContext : DbContext
         modelBuilder.Entity<ApiParameterMap>(entity =>
         {
             entity.ToTable("ApiParameterMaps");
+            entity.HasIndex(e => e.TenantId, "IX_ApiParameterMap_TenantId");
 
             entity.HasIndex(e => e.ApiParameterId, "IX_ApisParameterMaps_ApiParameterId");
 
@@ -188,6 +192,7 @@ public partial class EligibilityDbContext : DbContext
         modelBuilder.Entity<Audit>(entity =>
         {
             entity.ToTable("Audit");
+            entity.HasIndex(e => e.TenantId, "Audit_TenantId");
 
             entity.Property(e => e.ActionDate).HasColumnType("datetime");
             entity.Property(e => e.ActionName).HasMaxLength(50);
@@ -206,7 +211,7 @@ public partial class EligibilityDbContext : DbContext
 
             entity.ToTable("Category");
 
-            entity.HasIndex(e => e.EntityId, "IX_Category_EntityId");
+            entity.HasIndex(e => e.TenantId, "IX_Category_TenantId");
 
             entity.Property(e => e.CatDescription).HasMaxLength(250);
             entity.Property(e => e.CategoryName)
@@ -215,9 +220,9 @@ public partial class EligibilityDbContext : DbContext
             entity.Property(e => e.CreatedByDateTime).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
             entity.Property(e => e.UpdatedByDateTime).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
 
-            entity.HasOne(d => d.Entity).WithMany(p => p.Categories)
-                .HasForeignKey(d => d.EntityId)
-                .HasConstraintName("FK__Category__Entity__123EB7A3");
+            //entity.HasOne(d => d.Entity).WithMany(p => p.Categories)
+            //    .HasForeignKey(d => d.TenantId)
+            //    .HasConstraintName("FK__Category__Entity__123EB7A3");
         });
 
         modelBuilder.Entity<City>(entity =>
@@ -283,7 +288,7 @@ public partial class EligibilityDbContext : DbContext
 
             entity.ToTable("ECards");
 
-            entity.HasIndex(e => e.EntityId, "IX_ECards_EntityId");
+            entity.HasIndex(e => e.TenantId, "IX_ECards_TenantId");
 
             entity.Property(e => e.EcardId).HasColumnName("ECardId");
             entity.Property(e => e.CreatedByDateTime).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
@@ -301,9 +306,9 @@ public partial class EligibilityDbContext : DbContext
             entity.Property(e => e.UpdatedByDateTime).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
             entity.Property(e => e.UpdatedByDateTime).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
 
-            entity.HasOne(d => d.Entity).WithMany(p => p.Ecards)
-                .HasForeignKey(d => d.EntityId)
-                .HasConstraintName("FK__ECards__EntityId__160F4887");
+            //entity.HasOne(d => d.Entity).WithMany(p => p.Ecards)
+            //    .HasForeignKey(d => d.TenantId)
+            //    .HasConstraintName("FK__ECards__TenantId__160F4887");
         });
 
         modelBuilder.Entity<Entity>(entity =>
@@ -327,16 +332,17 @@ public partial class EligibilityDbContext : DbContext
             //    .HasForeignKey(d => d.BaseCurrencyId)
             //    .HasConstraintName("FK__Entity__BaseCurr__2E1BDC42");
 
-            entity.HasOne(d => d.City).WithMany(p => p.Entities)
-                .HasForeignKey(d => d.CityId)
-                .HasConstraintName("FK__Entity__CityId__300424B4");
+            //entity.HasOne(d => d.City).WithMany(p => p.Entities)
+            //    .HasForeignKey(d => d.CityId)
+            //    .HasConstraintName("FK__Entity__CityId__300424B4");
 
-            entity.HasOne(d => d.Country).WithMany(p => p.Entities)
-                .HasForeignKey(d => d.CountryId)
-                .HasConstraintName("FK__Entity__CountryI__2F10007B");
+            //entity.HasOne(d => d.Country).WithMany(p => p.Entities)
+            //    .HasForeignKey(d => d.CountryId)
+            //    .HasConstraintName("FK__Entity__CountryI__2F10007B");
         });
         modelBuilder.Entity<EvaluationHistory>(entity =>
         {
+            entity.HasIndex(e => e.TenantId, "IX_EvaluationHistory_TenantId");
 
             entity.Property(e => e.LoanNo)
         .HasMaxLength(50)
@@ -347,7 +353,7 @@ public partial class EligibilityDbContext : DbContext
                 .IsRequired();
             //        entity.HasIndex(e => new { e.LoanNo, e.NationalId })
             //.IsUnique();
-            entity.Property(e => e.EntityId)
+            entity.Property(e => e.TenantId)
             .ValueGeneratedNever();
         });
         modelBuilder.Entity<EruleMaster>(entity =>
@@ -356,23 +362,23 @@ public partial class EligibilityDbContext : DbContext
 
             entity.HasKey(e => e.Id);
 
-            entity.HasIndex(e => e.EntityId, "IX_ExceptionManagement_EntityId");
+            entity.HasIndex(e => e.TenantId, "IX_ExceptionManagement_TenantId");
 
             entity.Property(e => e.EruleName).HasMaxLength(50);
             entity.Property(e => e.EruleDesc).HasMaxLength(1000);
 
-            entity.HasIndex(i => new { i.EruleName, i.EntityId }).IsUnique();
+            entity.HasIndex(i => new { i.EruleName, i.TenantId }).IsUnique();
         });
 
         modelBuilder.Entity<Erule>(entity =>
         {
             entity.HasKey(e => e.EruleId).HasName("PK__ERule__5A54BCF376F1F4DF");
-
+            entity.Property(e => e.EruleId)
+             .ValueGeneratedOnAdd();
             entity.ToTable("ERule");
 
-            entity.HasIndex(e => e.EntityId, "IX_ERule_EntityId");
+            entity.HasIndex(e => e.TenantId, "IX_ERule_TenantId");
 
-            entity.Property(e => e.EruleId).HasColumnName("ERuleId").HasDefaultValueSql("2");
             entity.Property(e => e.CreatedByDateTime).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
 
             entity.Property(e => e.ExpShown).HasColumnType("longtext");
@@ -384,9 +390,9 @@ public partial class EligibilityDbContext : DbContext
 
             entity.HasIndex(i => new { i.EruleMasterId, i.Version }).IsUnique();
 
-            entity.HasOne(d => d.Entity).WithMany(p => p.Erules)
-                .HasForeignKey(d => d.EntityId)
-                .HasConstraintName("FK__ERule__EntityId__19DFD96B");
+            //entity.HasOne(d => d.Entity).WithMany(p => p.Erules)
+            //    .HasForeignKey(d => d.TenantId)
+            //    .HasConstraintName("FK__ERule__TenantId__19DFD96B");
 
             entity.HasOne(d => d.EruleMaster).WithMany(p => p.Erules)
                 .HasForeignKey(d => d.EruleMasterId)
@@ -413,18 +419,18 @@ public partial class EligibilityDbContext : DbContext
 
         modelBuilder.Entity<ExceptionManagement>(entity =>
         {
-            entity.HasIndex(e => e.EntityId, "IX_ExceptionManagement_EntityId");
+            entity.HasIndex(e => e.TenantId, "IX_ExceptionManagement_TenantId");
 
             entity.Property(e => e.Expression).HasDefaultValue("");
             entity.Property(e => e.FixedPercentage).HasColumnType("decimal(18, 2)");
             entity.Property(e => e.LimitAmount).HasColumnType("decimal(18, 2)");
             entity.Property(e => e.VariationPercentage).HasColumnType("decimal(18, 2)");
-            entity.HasOne(d => d.Entity).WithMany(p => p.ExceptionManagements)
-                .HasForeignKey(d => d.EntityId)
-                .HasConstraintName("FK__ExceptionMgmt__EntityId__20DFD973").OnDelete(DeleteBehavior.Cascade); ;
+            //entity.HasOne(d => d.Entity).WithMany(p => p.ExceptionManagements)
+            //    .HasForeignKey(d => d.TenantId)
+            //    .HasConstraintName("FK__ExceptionMgmt__TenantId__20DFD973").OnDelete(DeleteBehavior.Cascade); ;
         });
 
-     
+
 
         modelBuilder.Entity<ExceptionProduct>(entity =>
         {
@@ -443,7 +449,7 @@ public partial class EligibilityDbContext : DbContext
         {
             entity.HasKey(e => e.FactorId).HasName("PK__Factors__E733AADDA7D15B56");
 
-            entity.HasIndex(e => e.EntityId, "IX_Factors_EntityId");
+            entity.HasIndex(e => e.TenantId, "IX_Factors_TenantId");
 
             entity.Property(e => e.CreatedByDateTime).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
             entity.Property(e => e.FactorName).HasMaxLength(50);
@@ -457,30 +463,32 @@ public partial class EligibilityDbContext : DbContext
                 .HasForeignKey(d => d.ConditionId)
                 .HasConstraintName("FK__Factors__Conditi__4316F928");
 
-            entity.HasOne(d => d.Entity).WithMany(p => p.Factors)
-                .HasForeignKey(d => d.EntityId)
-                .HasConstraintName("FK__Factors__EntityI__1DB06A4F");
+            //entity.HasOne(d => d.Entity).WithMany(p => p.Factors)
+            //    .HasForeignKey(d => d.TenantId)
+            //    .HasConstraintName("FK__Factors__EntityI__1DB06A4F");
 
             entity.HasOne(d => d.Parameter).WithMany(p => p.Factors)
                 .HasForeignKey(d => d.ParameterId)
                 .HasConstraintName("FK__Factors__Paramet__1EA48E88");
         });
 
-        modelBuilder.Entity<GroupRole>(entity =>
+        modelBuilder.Entity<RolePermission>(entity =>
         {
-            entity.HasKey(e => new { e.RoleId, e.GroupId }).HasName("PK__GroupRol__3BB3612C136B1C77");
+            entity.ToTable("RolePermissions");
+            entity.HasKey(e => new { e.PermissionId, e.RoleId }).HasName("PK__RolePerm__3BB3612C136B1C77");
+            entity.HasIndex(e => e.TenantId, "IX_RolePermission_TenantId");
 
             entity.Property(e => e.UpdatedByDateTime).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
-
-            entity.HasOne(d => d.Group).WithMany(p => p.GroupRoles)
-                .HasForeignKey(d => d.GroupId)
-                .OnDelete(DeleteBehavior.ClientSetNull)
-                .HasConstraintName("FK__GroupRole__Group__1F98B2C1");
-
-            entity.HasOne(d => d.Role).WithMany(p => p.GroupRoles)
+            entity.HasIndex(gr => gr.RoleId)
+                .HasDatabaseName("IX_RolePermission_RoleId");
+            entity.HasOne(d => d.Role).WithMany(p => p.RolePermissions)
                 .HasForeignKey(d => d.RoleId)
                 .OnDelete(DeleteBehavior.ClientSetNull)
-                .HasConstraintName("FK__GroupRole__RoleI__208CD6FA");
+                .HasConstraintName("FK__RolePerm__Role__1F98B2C1");
+            entity.HasOne(d => d.Permission).WithMany(p => p.RolePermissions)
+                .HasForeignKey(d => d.PermissionId)
+                .OnDelete(DeleteBehavior.ClientSetNull)
+                .HasConstraintName("FK__RolePerm__PermI__208CD6FA");
         });
         modelBuilder.Entity<HistoryEc>(entity =>
         {
@@ -555,7 +563,7 @@ public partial class EligibilityDbContext : DbContext
 
             entity.ToTable("HistoryPC");
 
-            entity.HasIndex(e => e.EntityId, "IX_HistoryPC_EntityId");
+            entity.HasIndex(e => e.TenantId, "IX_HistoryPC_TenantId");
 
             entity.Property(e => e.CustomerId).HasMaxLength(50);
             entity.Property(e => e.Expression).HasColumnType("text");
@@ -568,9 +576,9 @@ public partial class EligibilityDbContext : DbContext
                 .IsUnicode(false);
             entity.Property(e => e.UserId).HasColumnName("UserID");
 
-            entity.HasOne(d => d.Entity).WithMany(p => p.HistoryPcs)
-                .HasForeignKey(d => d.EntityId)
-                .HasConstraintName("FK__HistoryPC__Entit__29221CFB");
+            //entity.HasOne(d => d.Entity).WithMany(p => p.HistoryPcs)
+            //    .HasForeignKey(d => d.TenantId)
+            //    .HasConstraintName("FK__HistoryPC__Entit__29221CFB");
 
             entity.HasOne(d => d.Pcard).WithMany(p => p.HistoryPcs)
                 .HasForeignKey(d => d.PcardId)
@@ -593,6 +601,7 @@ public partial class EligibilityDbContext : DbContext
         modelBuilder.Entity<ListItem>(entity =>
         {
             entity.HasKey(e => e.ItemId).HasName("PK__ListItem__727E838B4F37F516");
+            entity.HasIndex(e => e.TenantId, "IX_ListItem_TenantId");
 
             entity.Property(e => e.CreatedByDateTime).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
             entity.Property(e => e.ItemName).HasMaxLength(200);
@@ -631,16 +640,16 @@ public partial class EligibilityDbContext : DbContext
 
             entity.ToTable("ManagedList");
 
-            entity.HasIndex(e => e.EntityId, "IX_ManagedList_EntityId");
+            entity.HasIndex(e => e.TenantId, "IX_ManagedList_TenantId");
 
             entity.Property(e => e.CreatedByDateTime).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
             entity.Property(e => e.UpdatedByDateTime).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
             entity.Property(e => e.ListName).HasMaxLength(50);
             entity.Property(e => e.UpdatedByDateTime).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
 
-            entity.HasOne(d => d.Entity).WithMany(p => p.ManagedLists)
-                .HasForeignKey(d => d.EntityId)
-                .HasConstraintName("FK__ManagedLi__Entit__2DE6D218");
+            //entity.HasOne(d => d.Entity).WithMany(p => p.ManagedLists)
+            //    .HasForeignKey(d => d.TenantId)
+            //    .HasConstraintName("FK__ManagedLi__Entit__2DE6D218");
         });
 
         modelBuilder.Entity<MappingFunction>(entity =>
@@ -660,7 +669,7 @@ public partial class EligibilityDbContext : DbContext
         {
             entity.HasKey(e => e.NodeId).HasName("PK__Nodes__6BAE22635CDBA8E1");
 
-            entity.HasIndex(e => e.EntityId, "IX_Nodes_EntityId");
+            entity.HasIndex(e => e.TenantId, "IX_Nodes_TenantId");
 
             entity.Property(e => e.Apipassword)
                 .HasMaxLength(50)
@@ -687,9 +696,9 @@ public partial class EligibilityDbContext : DbContext
                 .HasDefaultValue("");
             entity.Property(e => e.UsernameField).HasDefaultValue("");
 
-            entity.HasOne(d => d.Entity).WithMany(p => p.Nodes)
-                .HasForeignKey(d => d.EntityId)
-                .HasConstraintName("FK__Nodes__EntityId__2FCF1A8A");
+            //entity.HasOne(d => d.Entity).WithMany(p => p.Nodes)
+            //    .HasForeignKey(d => d.TenantId)
+            //    .HasConstraintName("FK__Nodes__TenantId__2FCF1A8A");
         });
 
         modelBuilder.Entity<NodeApi>(entity =>
@@ -699,6 +708,7 @@ public partial class EligibilityDbContext : DbContext
             entity.ToTable("NodeAPIs");
 
             entity.HasIndex(e => e.NodeId, "NodeAPIs.IX_NodeAPIs_NodeId");
+            entity.HasIndex(e => e.TenantId, "NodeAPIs.IX_NodeAPIs_TenantId");
 
             entity.Property(e => e.Apiid).HasColumnName("APIId");
             entity.Property(e => e.Apidesc)
@@ -732,10 +742,10 @@ public partial class EligibilityDbContext : DbContext
 
             entity.ToTable("Parameter");
 
-            entity.HasIndex(e => e.EntityId, "IX_Parameter_EntityId");
-            entity.HasIndex(e => new { e.EntityId, e.ParameterName })
+            entity.HasIndex(e => e.TenantId, "IX_Parameter_TenantId");
+            entity.HasIndex(e => new { e.TenantId, e.ParameterName })
        .IsUnique()
-       .HasDatabaseName("UQ_Parameter_EntityId_ParameterName");
+       .HasDatabaseName("UQ_Parameter_TenantId_ParameterName");
 
             entity.Property(e => e.CreatedByDateTime).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
             entity.Property(e => e.FactorOrder).HasMaxLength(3);
@@ -752,9 +762,9 @@ public partial class EligibilityDbContext : DbContext
                 .HasForeignKey(d => d.DataTypeId)
                 .HasConstraintName("FK__Parameter__DataT__33D4B598");
 
-            entity.HasOne(d => d.Entity).WithMany(p => p.Parameters)
-                .HasForeignKey(d => d.EntityId)
-                .HasConstraintName("FK__Parameter__Entit__32AB8735");
+            //entity.HasOne(d => d.Entity).WithMany(p => p.Parameters)
+            //    .HasForeignKey(d => d.TenantId)
+            //    .HasConstraintName("FK__Parameter__Entit__32AB8735");
 
         });
 
@@ -774,6 +784,23 @@ public partial class EligibilityDbContext : DbContext
                   .HasConstraintName("FK_ParameterComputedValue_Parameter_33D4B5983M");
         });
 
+        modelBuilder.Entity<ParameterBinding>(entity =>
+        {
+            entity.ToTable("ParameterBinding");
+            entity.HasIndex(e => e.TenantId, "IX_ParameterBinding_TenantId");
+
+            entity.HasKey(e => e.Id);
+
+            entity.HasOne(pb => pb.SystemParameter)
+                  .WithMany(sp => sp.ParameterBindings)
+                  .HasForeignKey(pb => pb.SystemParameterId)
+                  .OnDelete(DeleteBehavior.NoAction);
+
+            entity.HasOne(pb => pb.MappedParameter)
+                  .WithMany()
+                  .HasForeignKey(pb => pb.MappedParameterId)
+                  .OnDelete(DeleteBehavior.SetNull);
+        });
 
         modelBuilder.Entity<ParamtersMap>(entity =>
         {
@@ -817,7 +844,7 @@ public partial class EligibilityDbContext : DbContext
 
             entity.ToTable("PCards");
 
-            entity.HasIndex(e => e.EntityId, "IX_PCards_EntityId");
+            entity.HasIndex(e => e.TenantId, "IX_PCards_TenantId");
 
             entity.HasIndex(e => e.ProductId, "UK_PCards").IsUnique();
 
@@ -841,9 +868,9 @@ public partial class EligibilityDbContext : DbContext
                 .HasColumnName("PStatus");
             entity.Property(e => e.UpdatedByDateTime).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
 
-            entity.HasOne(d => d.Entity).WithMany(p => p.Pcards)
-                .HasForeignKey(d => d.EntityId)
-                .HasConstraintName("FK__PCards__EntityId__395884C4");
+            //entity.HasOne(d => d.Entity).WithMany(p => p.Pcards)
+            //    .HasForeignKey(d => d.TenantId)
+            //    .HasConstraintName("FK__PCards__TenantId__395884C4");
 
             entity.HasOne(d => d.Product).WithOne(p => p.Pcard)
                 .HasForeignKey<Pcard>(d => d.ProductId)
@@ -875,14 +902,14 @@ public partial class EligibilityDbContext : DbContext
 
             entity.ToTable("Product");
 
-            entity.HasIndex(e => e.EntityId, "IX_Product_EntityId");
+            entity.HasIndex(e => e.TenantId, "IX_Product_TenantId");
 
             entity.Property(e => e.Code).HasMaxLength(10);
             entity.Property(e => e.CreatedByDateTime).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
             entity.Property(e => e.Description).HasColumnType("nvarchar(50)");
             entity.Property(e => e.UpdatedByDateTime).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
             entity.Property(e => e.MaxEligibleAmount).HasColumnType("decimal(18, 2)");
-            entity.Property(e => e.MimeType).HasMaxLength(20);
+            //entity.Property(e => e.MimeType).HasMaxLength(20);
             entity.Property(e => e.Narrative).HasColumnType("longtext");
             entity.Property(e => e.ProductName)
                 .HasMaxLength(50)
@@ -893,9 +920,9 @@ public partial class EligibilityDbContext : DbContext
                 .HasForeignKey(d => d.CategoryId)
                 .HasConstraintName("FK__Product__Categor__3B40CD36");
 
-            entity.HasOne(d => d.Entity).WithMany(p => p.Products)
-                .HasForeignKey(d => d.EntityId)
-                .HasConstraintName("FK__Product__EntityI__3C34F16F");
+            //entity.HasOne(d => d.Entity).WithMany(p => p.Products)
+            //    .HasForeignKey(d => d.TenantId)
+            //    .HasConstraintName("FK__Product__EntityI__3C34F16F");
         });
 
         modelBuilder.Entity<ProductCap>(entity =>
@@ -903,6 +930,7 @@ public partial class EligibilityDbContext : DbContext
             entity.ToTable("ProductCap");
 
             entity.HasIndex(e => e.ProductId, "IX_ProductCap_ProductId");
+            entity.HasIndex(e => e.TenantId, "IX_ProductCap_TenantId");
 
             entity.Property(e => e.ProductCapPercentage).HasColumnType("decimal(18, 2)");
             entity.Property(e => e.ProductId).HasColumnName("ProductId");
@@ -917,7 +945,7 @@ public partial class EligibilityDbContext : DbContext
 
             entity.ToTable("ProductParam");
 
-            entity.HasIndex(e => e.EntityId, "IX_ProductParam_EntityId");
+            entity.HasIndex(e => e.TenantId, "IX_ProductParam_TenantId");
 
             entity.Property(e => e.CreatedByDateTime).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
             entity.Property(e => e.UpdatedByDateTime).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
@@ -937,14 +965,18 @@ public partial class EligibilityDbContext : DbContext
                 .HasConstraintName("FK__ProductPa__Produ__3F115E1A");
         });
 
-        modelBuilder.Entity<Role>(entity =>
+        modelBuilder.Entity<Permission>(entity =>
         {
-            entity.HasKey(e => e.RoleId).HasName("PK__Roles__8AFACE1AD71FF567");
+            entity.ToTable("Permissions");
+            entity.HasKey(e => e.PermissionId).HasName("PK__Permissions__8AFACE1AD71FF567");
+            entity.HasIndex(r => r.PermissionId)
+               .HasDatabaseName("IX_Permission_PermissionId");
 
-            entity.Property(e => e.RoleId).ValueGeneratedNever();
+
+            entity.Property(e => e.PermissionId).ValueGeneratedNever();
             entity.Property(e => e.CreatedByDateTime).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
             entity.Property(e => e.UpdatedByDateTime).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
-            entity.Property(e => e.RoleAction).HasMaxLength(50);
+            entity.Property(e => e.PermissionAction).HasMaxLength(50);
             entity.Property(e => e.UpdatedByDateTime).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
         });
 
@@ -961,23 +993,25 @@ public partial class EligibilityDbContext : DbContext
                 .IsUnicode(false);
         });
 
-        modelBuilder.Entity<SecurityGroup>(entity =>
+        modelBuilder.Entity<SecurityRole>(entity =>
         {
-            entity.HasKey(e => e.GroupId).HasName("PK__Security__149AF30AF87E70F1");
+            entity.ToTable("SecurityRoles");
+            entity.HasKey(e => e.RoleId).HasName("PK__Security__149AF30AF87E70F1");
+            entity.HasIndex(e => e.TenantId, "IX_SecurityRole_TenantId");
 
-            entity.Property(e => e.GroupId).HasColumnName("GroupID");
+            entity.Property(e => e.RoleId).HasColumnName("RoleId");
             entity.Property(e => e.CreatedByDateTime).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
-            entity.Property(e => e.GroupDesc).HasMaxLength(250);
-            entity.Property(e => e.GroupName).HasMaxLength(50);
+            entity.Property(e => e.RoleDesc).HasMaxLength(250);
+            entity.Property(e => e.RoleName).HasMaxLength(50);
             entity.Property(e => e.UpdatedByDateTime).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
             entity.Property(e => e.UpdatedByDateTime).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
         });
 
         modelBuilder.Entity<Setting>(entity =>
         {
-            entity.HasIndex(e => e.EntityId, "IX_Settings_EntityId");
+            entity.HasIndex(e => e.TenantId, "IX_Settings_TenantId");
 
-            entity.HasOne(d => d.Entity).WithMany(p => p.Settings).HasForeignKey(d => d.EntityId);
+            //entity.HasOne(d => d.Entity).WithMany(p => p.Settings).HasForeignKey(d => d.TenantId);
         });
 
         modelBuilder.Entity<User>(entity =>
@@ -986,55 +1020,68 @@ public partial class EligibilityDbContext : DbContext
 
             entity.HasIndex(e => e.Email, "IX_Users_Email").IsUnique();
 
-            entity.HasIndex(e => e.EntityId, "IX_Users_EntityId");
+            entity.HasIndex(e => e.TenantId, "IX_Users_TenantId");
 
-            entity.HasIndex(e => e.LoginId, "IX_Users_LoginId").IsUnique();
+            entity.HasIndex(e => e.KeycloakUserId, "IX_Users_KeycloakUserId").IsUnique();
 
             entity.Property(e => e.Email)
                 .HasMaxLength(50)
                 .HasDefaultValue("");
-            entity.Property(e => e.Issuspended).HasColumnName("issuspended");
-            entity.Property(e => e.LastLoginDate).HasColumnType("datetime");
-            entity.Property(e => e.UpdatedByDateTime).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
-            entity.Property(e => e.LoginId)
+            //entity.Property(e => e.Issuspended).HasColumnName("issuspended");
+            entity.Property(e => e.LastLoginAt).HasColumnType("datetime");
+            //entity.Property(e => e.UpdatedByDateTime).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
+            entity.Property(e => e.KeycloakUserId)
                 .HasMaxLength(50)
                 .HasDefaultValue("");
-            entity.Property(e => e.MimeType).HasMaxLength(20);
+            //entity.Property(e => e.MimeType).HasMaxLength(20);
             entity.Property(e => e.Phone).HasMaxLength(50);
-            entity.Property(e => e.SuspentionDate).HasColumnType("datetime");
+            //entity.Property(e => e.SuspentionDate).HasColumnType("datetime");
             entity.Property(e => e.UserName)
                 .HasMaxLength(50)
                 .HasDefaultValue("");
-            entity.Property(e => e.UserPassword)
-                .HasMaxLength(255)
-                .HasDefaultValue("");
+            //entity.Property(e => e.UserPassword)
+            //    .HasMaxLength(255)
+            //    .HasDefaultValue("");
 
-            entity.HasOne(d => d.Entity).WithMany(p => p.Users)
-                .HasForeignKey(d => d.EntityId)
-                .HasConstraintName("FK__Users__EntityId__41EDCAC5");
+            //entity.HasOne(d => d.Entity).WithMany(p => p.Users)
+            //    .HasForeignKey(d => d.TenantId)
+            //    .HasConstraintName("FK__Users__TenantId__41EDCAC5");
 
             entity.HasOne(d => d.Status).WithMany(p => p.Users)
                 .HasForeignKey(d => d.StatusId)
                 .HasConstraintName("FK__Users__StatusId__42E1EEFE");
+
+            //entity.HasMany(d => d.Roles).WithMany(p => p.Users)
+            //    .UsingEntity<UserRole>(
+            //        r => r.HasOne<SecurityRole>(d => d.Role).WithMany(p => p.UserRoles).HasForeignKey(d => d.RoleId),
+            //        l => l.HasOne<User>(d => d.User).WithMany(p => p.UserRoles).HasForeignKey(d => d.UserId),
+            //        j =>
+            //        {
+            //            j.HasKey(e => new { e.UserId, e.RoleId }).HasName("PK__UserRole__A6C1637AF327336E");
+            //            j.ToTable("UserRoles");
+            //        });
         });
 
-        modelBuilder.Entity<UserGroup>(entity =>
+        modelBuilder.Entity<UserRole>(entity =>
         {
-            entity.HasKey(e => new { e.UserId, e.GroupId }).HasName("PK__UserGrou__A6C1637AF327336E");
+            entity.ToTable("UserRoles");
+            entity.HasKey(e => new { e.UserId, e.RoleId }).HasName("PK__UserRole__A6C1637AF327336E");
+            entity.HasIndex(e => e.TenantId, "IX_UserRole_TenantId");
 
             entity.Property(e => e.CreatedByDateTime).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
             entity.Property(e => e.UpdatedByDateTime).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
             entity.Property(e => e.UpdatedByDateTime).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
-
-            entity.HasOne(d => d.Group).WithMany(p => p.UserGroups)
-                .HasForeignKey(d => d.GroupId)
+            entity.HasIndex(ug => ug.UserId)
+            .HasDatabaseName("IX_UserRole_UserId");
+            entity.HasOne(d => d.Role).WithMany(p => p.UserRoles)
+                .HasForeignKey(d => d.RoleId)
                 .OnDelete(DeleteBehavior.ClientSetNull)
-                .HasConstraintName("FK__UserGroup__Group__40058253");
+                .HasConstraintName("FK__UserRole__Role__40058253");
 
-            entity.HasOne(d => d.User).WithMany(p => p.UserGroups)
-                .HasForeignKey(d => d.UserId)
-                .OnDelete(DeleteBehavior.ClientSetNull)
-                .HasConstraintName("FK__UserGroup__UserI__40F9A68C");
+            //entity.HasOne(d => d.User).WithMany(p => p.UserRoles)
+            //    .HasForeignKey(d => d.UserId)
+            //    .OnDelete(DeleteBehavior.ClientSetNull)
+            //    .HasConstraintName("FK__UserRole__UserI__40F9A68C");
         });
 
         modelBuilder.Entity<UserStatus>(entity =>
@@ -1050,6 +1097,8 @@ public partial class EligibilityDbContext : DbContext
         modelBuilder.Entity<ProductCapAmount>(entity =>
         {
             entity.ToTable("ProductCapAmount");
+            entity.HasIndex(e => e.TenantId, "IX_ProductCapAmount_TenantId");
+            entity.HasIndex(e => e.ProductId, "IX_ProductCapAmount_ProductId");
 
             entity.HasKey(e => e.Id);
             entity.HasOne(pca => pca.Product)
@@ -1063,6 +1112,8 @@ public partial class EligibilityDbContext : DbContext
                 .HasPrecision(18, 4);
 
         });
+
+
 
         OnModelCreatingPartial(modelBuilder);
     }

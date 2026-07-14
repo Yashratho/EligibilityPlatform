@@ -1,8 +1,8 @@
 ﻿using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Serialization;
-using EligibilityPlatform.Domain.Entities;
+using MEligibilityPlatform.Domain.Entities;
 
-namespace EligibilityPlatform.Domain.Models
+namespace MEligibilityPlatform.Domain.Models
 {
     public class ExceptionManagementModel
     {
@@ -42,7 +42,7 @@ namespace EligibilityPlatform.Domain.Models
         public string? ExpShown { get; set; }
 
         [JsonIgnore]
-        public int EntityId { get; set; }
+        public int TenantId { get; set; }
 
         [StringLength(100, ErrorMessage = "AmountType cannot exceed 100 characters")]
         public string? AmountType { get; set; }

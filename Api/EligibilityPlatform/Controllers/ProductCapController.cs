@@ -1,9 +1,10 @@
-﻿using EligibilityPlatform.Application.Attributes;
-using EligibilityPlatform.Application.Services.Inteface;
-using EligibilityPlatform.Domain.Models;
+﻿using MEligibilityPlatform.Application.Constants;
+using MEligibilityPlatform.Application.Services.Interface;
+using MEligibilityPlatform.Domain.Models;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
-namespace EligibilityPlatform.Controllers
+namespace MEligibilityPlatform.Controllers
 {
     /// <summary>
     /// API controller for managing product cap operations.
@@ -23,13 +24,14 @@ namespace EligibilityPlatform.Controllers
         /// </summary>
         /// <returns>An <see cref="IActionResult"/> containing all product cap records.</returns>
         /// 
-        [RequireRole("View Max Percentage")]
+        [Authorize(Policy = Permissions.ProductCap.View)]
 
         [HttpGet("getall")]
         public IActionResult GetAll()
         {
+            var tenantId = User.GetTenantId();
             // Retrieves all product cap records
-            var result = _productCapService.GetAll();
+            var result = _productCapService.GetAll(tenantId);
             // Returns success response with the retrieved data
             return Ok(new ResponseModel { IsSuccess = true, Data = result });
         }
@@ -40,13 +42,14 @@ namespace EligibilityPlatform.Controllers
         /// <param name="id">The unique identifier of the product cap record.</param>
         /// <returns>An <see cref="IActionResult"/> containing the record if found; otherwise, not found.</returns>
         /// 
-        [RequireRole("View Max Percentage")]
+        [Authorize(Policy = Permissions.ProductCap.View)]
 
         [HttpGet("{id}")]
         public IActionResult GetById(int id)
         {
+            var tenantId = User.GetTenantId();
             // Retrieves a product cap record by ID
-            var result = _productCapService.GetById(id);
+            var result = _productCapService.GetById(id, tenantId);
             // Checks if the record was found
             if (result != null)
             {
@@ -66,13 +69,15 @@ namespace EligibilityPlatform.Controllers
         /// <param name="id">The product ID.</param>
         /// <returns>An <see cref="IActionResult"/> containing the product cap records if found; otherwise, not found.</returns>
         /// 
-        [RequireRole("View Max Percentage")]
+        [Authorize(Policy = Permissions.ProductCap.View)]
 
         [HttpGet("getbyproductid/{id}")]
         public async Task<IActionResult> GetByProductId(int id)
         {
+            var tenantId = User.GetTenantId();
+
             // Retrieves product cap records by product ID
-            var result = await _productCapService.GetByProductId(id);
+            var result = await _productCapService.GetByProductId(id, tenantId);
             // Checks if records were found
             if (result != null)
             {
@@ -92,11 +97,13 @@ namespace EligibilityPlatform.Controllers
         /// <param name="model">The product cap model to add.</param>
         /// <returns>An <see cref="IActionResult"/> indicating the result of the operation.</returns>
         /// 
-        [RequireRole("Add Max Percentage")]
+        [Authorize(Policy = Permissions.ProductCap.Create)]
 
         [HttpPost]
         public async Task<IActionResult> Add(ProductCapModel model)
         {
+            var tenantId = User.GetTenantId();
+            model.TenantId = tenantId;
             // Adds a new product cap record
             await _productCapService.Add(model);
             // Returns success response for created operation
@@ -109,11 +116,13 @@ namespace EligibilityPlatform.Controllers
         /// <param name="model">The product cap model to update.</param>
         /// <returns>An <see cref="IActionResult"/> indicating the result of the operation.</returns>
         /// 
-        [RequireRole("Edit Max Percentage")]
+        [Authorize(Policy = Permissions.ProductCap.Edit)]
 
         [HttpPut]
         public async Task<IActionResult> Update(ProductCapModel model)
         {
+            var tenantId = User.GetTenantId();
+            model.TenantId = tenantId;
             // Updates an existing product cap record
             await _productCapService.Update(model);
             // Returns success response for updated operation
@@ -125,7 +134,7 @@ namespace EligibilityPlatform.Controllers
         /// </summary>
         /// <param name="id">The unique identifier of the product cap record to delete.</param>
         /// <returns>An <see cref="IActionResult"/> indicating the result of the operation.</returns>
-        [RequireRole("Delete Max Percentage")]
+        [Authorize(Policy = Permissions.ProductCap.Delete)]
 
         [HttpDelete("{id}")]
         public async Task<IActionResult> Delete(int id)

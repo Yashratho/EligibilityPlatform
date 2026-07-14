@@ -1,12 +1,12 @@
-﻿using AutoMapper;
-using EligibilityPlatform.Application.Repository;
-using EligibilityPlatform.Application.Services.Inteface;
-using EligibilityPlatform.Application.UnitOfWork;
-using EligibilityPlatform.Domain.Entities;
-using EligibilityPlatform.Domain.Models;
+﻿using MapsterMapper;
+using MEligibilityPlatform.Application.Repository;
+using MEligibilityPlatform.Application.Services.Interface;
+using MEligibilityPlatform.Application.UnitOfWork;
+using MEligibilityPlatform.Domain.Entities;
+using MEligibilityPlatform.Domain.Models;
 using Microsoft.EntityFrameworkCore;
 
-namespace EligibilityPlatform.Application.Services
+namespace MEligibilityPlatform.Application.Services
 {
     /// <summary>
     /// Provides services for managing API details operations.
@@ -126,9 +126,9 @@ namespace EligibilityPlatform.Application.Services
             await _uow.CompleteAsync();
         }
 
-        public async Task<List<ApiListModel>> GetAllApiDetailsWithNode()
+        public async Task<List<ApiListModel>> GetAllApiDetailsWithNode(int tenantId)
         {
-            return await _nodeApiRepository.Query()
+            return await _nodeApiRepository.Query().Where(n => n.TenantId == tenantId)
      .Join(_nodeModelRepository.Query(),
            api => api.NodeId,
            node => node.NodeId,

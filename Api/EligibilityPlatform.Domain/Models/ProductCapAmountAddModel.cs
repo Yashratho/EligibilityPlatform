@@ -3,9 +3,10 @@ using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
 using System.Linq;
 using System.Text;
+using System.Text.Json.Serialization;
 using System.Threading.Tasks;
 
-namespace EligibilityPlatform.Domain.Models
+namespace MEligibilityPlatform.Domain.Models
 {
     public class ProductCapAmountAddModel
     {
@@ -27,6 +28,8 @@ namespace EligibilityPlatform.Domain.Models
 
         [Range(0, double.MaxValue, ErrorMessage = "Amount must be non-negative.")]
         public decimal Amount { get; set; }
+        [JsonIgnore]
+        public int TenantId { get; set; }
     }
     public class ProductCapAmountUpdateModel : ProductCapAmountAddModel
     {

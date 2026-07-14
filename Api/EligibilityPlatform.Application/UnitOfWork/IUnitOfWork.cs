@@ -1,7 +1,7 @@
-﻿using EligibilityPlatform.Application.Repository;
-using EligibilityPlatform.Application.Repository.EligibilityPlatform.Application.Repository;
+using MEligibilityPlatform.Application.Repository;
+using MEligibilityPlatform.Application.Repository.MEligibilityPlatform.Application.Repository;
 
-namespace EligibilityPlatform.Application.UnitOfWork
+namespace MEligibilityPlatform.Application.UnitOfWork
 {
     /// <summary>
     /// Defines the unit of work pattern for managing repositories and database transactions.
@@ -146,14 +146,14 @@ namespace EligibilityPlatform.Application.UnitOfWork
         IUserRepository UserRepository { get; }
 
         /// <summary>
-        /// Gets the security group repository.
+        /// Gets the security role repository.
         /// </summary>
-        ISecurityGroupRepository SecurityGroupRepository { get; }
+        ISecurityRoleRepository SecurityRoleRepository { get; }
 
         /// <summary>
-        /// Gets the user group repository.
+        /// Gets the user role repository.
         /// </summary>
-        IUserGroupRepository UserGroupRepository { get; }
+        IUserRoleRepository UserRoleRepository { get; }
 
         /// <summary>
         /// Gets the screen repository.
@@ -163,12 +163,12 @@ namespace EligibilityPlatform.Application.UnitOfWork
         /// <summary>
         /// Gets the role repository.
         /// </summary>
-        IRoleRepository RoleRepository { get; }
+        IPermissionRepository PermissionRepository { get; }
 
         /// <summary>
-        /// Gets the group role repository.
+        /// Gets the role permission repository.
         /// </summary>
-        IGroupRoleRepository GroupRoleRepository { get; }
+        IRolePermissionRepository RolePermissionRepository { get; }
 
         /// <summary>
         /// Gets the user status repository.
@@ -256,6 +256,8 @@ namespace EligibilityPlatform.Application.UnitOfWork
         ILogRepository LogRepository { get; }
         IIntegrationApiEvaluationRepository IntegrationApiEvaluationRepository { get; }
         IRejectionReasonRepository RejectionReasonRepository { get; }
+        ISystemParameterRepository SystemParameterRepository { get; }
+        IParameterBindingRepository ParameterBindingRepository { get; }
 
         #endregion
 
@@ -270,3 +272,4 @@ namespace EligibilityPlatform.Application.UnitOfWork
         #endregion
     }
 }
+

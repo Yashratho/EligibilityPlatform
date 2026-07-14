@@ -1,16 +1,16 @@
 ﻿using System.ComponentModel;
 //using System.Reflection.Metadata;
-using AutoMapper;
-using EligibilityPlatform.Application.Services.Inteface;
-using EligibilityPlatform.Application.UnitOfWork;
-using EligibilityPlatform.Domain.Entities;
-using EligibilityPlatform.Domain.Models;
+using MapsterMapper;
+using MEligibilityPlatform.Application.Services.Interface;
+using MEligibilityPlatform.Application.UnitOfWork;
+using MEligibilityPlatform.Domain.Entities;
+using MEligibilityPlatform.Domain.Models;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using OfficeOpenXml;
 using LicenseContext = OfficeOpenXml.LicenseContext;
 
-namespace EligibilityPlatform.Application.Services
+namespace MEligibilityPlatform.Application.Services
 {
     /// <summary>
     /// Service class for managing parameters.
@@ -23,8 +23,9 @@ namespace EligibilityPlatform.Application.Services
     /// <param name="dataTypeService">The data type service instance.</param>
     /// <param name="conditionService">The condition service instance.</param>
     /// <param name="entityService">The entity service instance.</param>
-    public partial class ParameterService(IUnitOfWork uow, IMapper mapper, IDataTypeService dataTypeService, IConditionService conditionService, IEntityService entityService) : IParameterService
+    public partial class ParameterService(IUnitOfWork uow, IMapper mapper, IDataTypeService dataTypeService, IConditionService conditionService, IExportService exportService) : IParameterService
     {
+
         /// <summary>
         /// The unit of work instance for database operations.
         /// </summary>
@@ -46,9 +47,14 @@ namespace EligibilityPlatform.Application.Services
         private readonly IConditionService _conditionService = conditionService;
 
         /// <summary>
+        /// The export service instance for exporting data.
+        /// </summary>
+        private readonly IExportService _exportService = exportService;
+
+        /// <summary>
         /// The entity service instance for entity operations.
         /// </summary>
-        private readonly IEntityService _entityService = entityService;
+        //private readonly IEntityService _entityService = entityService;
 
         /// <summary>
         /// Adds a new parameter to the database.
@@ -59,11 +65,11 @@ namespace EligibilityPlatform.Application.Services
         public async Task Add(ParameterAddUpdateModel model)
         {
             // Checks if parameter name already exists for the entity
-            var res = _uow.ParameterRepository.Query().Any(p => p.ParameterName == model.ParameterName && p.EntityId == model.EntityId);
+            var res = _uow.ParameterRepository.Query().Any(p => p.ParameterName == model.ParameterName && p.TenantId == model.TenantId);
             if (res)
             {
                 // Throws exception if parameter name already exists
-                throw new Exception("Parameter name already exists in this entity");
+                throw new Exception("Parameter name already exists in this tenant");
             }
 
             // Maps the incoming model to Parameter entity
@@ -82,13 +88,13 @@ namespace EligibilityPlatform.Application.Services
         /// <summary>
         /// Deletes a parameter by its entity ID and parameter ID.
         /// </summary>
-        /// <param name="entityId">The entity ID.</param>
+        /// <param name="tenantId">The entity ID.</param>
         /// <param name="id">The parameter ID to delete.</param>
         /// <returns>A task representing the asynchronous operation.</returns>
-        public async Task Delete(int entityId, int id)
+        public async Task Delete(int tenantId, int id)
         {
             // Retrieves the specific parameter by entity ID and parameter ID
-            var Item = _uow.ParameterRepository.Query().First(f => f.ParameterId == id && f.EntityId == entityId);
+            var Item = _uow.ParameterRepository.Query().First(f => f.ParameterId == id && f.TenantId == tenantId);
             var apiParameterMap = _uow.ApiParameterMapsRepository.Query().Where(f => f.ParameterId == Item.ParameterId).ToList();
             if (apiParameterMap.Count != 0)
                 _uow.ApiParameterMapsRepository.RemoveRange(apiParameterMap);
@@ -108,14 +114,19 @@ namespace EligibilityPlatform.Application.Services
         /// <summary>
         /// Gets all parameters for a specific entity.
         /// </summary>
-        /// <param name="entityId">The entity ID.</param>
+        /// <param name="tenantId">The entity ID.</param>
         /// <returns>A list of ParameterListModel representing all parameters for the entity.</returns>
-        public List<ParameterListModel> GetAll(int entityId)
+        /// <summary>
+        /// Gets all parameters for a specific entity.
+        /// </summary>
+        /// <param name="tenantId">The entity ID.</param>
+        /// <returns>A list of ParameterListModel representing all parameters for the entity.</returns>
+        public async Task<List<ParameterListModel>> GetAll(int tenantId)
         {
             // Queries parameters filtered by entity ID and includes computed values
-            var parameters = _uow.ParameterRepository.Query()
+            var parameters = await _uow.ParameterRepository.Query()
                 .Include(x => x.ComputedValues)
-                .Where(f => f.EntityId == entityId);
+                .Where(f => f.TenantId == tenantId).ToListAsync();
             // Maps the parameters to ParameterListModel objects
             return _mapper.Map<List<ParameterListModel>>(parameters);
         }
@@ -123,13 +134,13 @@ namespace EligibilityPlatform.Application.Services
         /// <summary>
         /// Gets all parameters for a specific entity by entity ID.
         /// </summary>
-        /// <param name="entityId">The entity ID.</param>
+        /// <param name="tenantId">The entity ID.</param>
         /// <returns>A list of ParameterListModel for the specified entity.</returns>
-        public List<ParameterListModel> GetByEntityId(int entityId)
+        public List<ParameterListModel> GetByEntityId(int tenantId)
         {
             // Queries parameters with computed values and maps to custom model
             var parameters = _uow.ParameterRepository.Query()
-                .Where(f => f.EntityId == entityId)
+                .Where(f => f.TenantId == tenantId)
                 .Include(x => x.ComputedValues)
                 .Select(p => new ParameterListModel
                 {
@@ -139,7 +150,7 @@ namespace EligibilityPlatform.Application.Services
                     Identifier = p.Identifier,
                     IsKyc = p.IsKyc,
                     IsRequired = p.IsRequired,
-                    EntityId = p.EntityId,
+                    TenantId = p.TenantId,
                     DataTypeId = p.DataTypeId,
                     ConditionId = p.ConditionId,
                     ValueSource = p.ValueSource,
@@ -161,14 +172,14 @@ namespace EligibilityPlatform.Application.Services
         /// <summary>
         /// Gets a parameter by its entity ID and parameter ID.
         /// </summary>
-        /// <param name="entityId">The entity ID.</param>
+        /// <param name="tenantId">The entity ID.</param>
         /// <param name="id">The parameter ID to retrieve.</param>
         /// <returns>The ParameterListModel for the specified entity and parameter ID.</returns>
-        public ParameterListModel GetById(int entityId, int id)
+        public ParameterListModel GetById(int tenantId, int id)
         {
             // Retrieves the specific parameter by entity ID and parameter ID with computed values
             var parameter = _uow.ParameterRepository.Query().Include(x => x.ComputedValues)
-                .First(f => f.ParameterId == id && f.EntityId == entityId);
+                .First(f => f.ParameterId == id && f.TenantId == tenantId);
             // Maps the parameter to ParameterListModel object
             return _mapper.Map<ParameterListModel>(parameter);
         }
@@ -176,11 +187,11 @@ namespace EligibilityPlatform.Application.Services
         /// <summary>
         /// Checks the computed value for a parameter.
         /// </summary>
-        /// <param name="entityId">The entity ID.</param>
+        /// <param name="tenantId">The entity ID.</param>
         /// <param name="parameterId">The parameter ID.</param>
         /// <param name="parameterValue">The value to check.</param>
         /// <returns>A task representing the asynchronous operation, with the computed value as a string if found.</returns>
-        public async Task<string?> CheckParameterComputedValue(int entityId, int parameterId, string parameterValue)
+        public async Task<string?> CheckParameterComputedValue(int tenantId, int parameterId, string parameterValue)
         {
             // Retrieves the parameter with computed values by parameter ID
             var parameter = await _uow.ParameterRepository.Query().Include(x => x.ComputedValues)
@@ -228,158 +239,93 @@ namespace EligibilityPlatform.Application.Services
         /// <exception cref="Exception">Thrown when the parameter name already exists in the entity.</exception>
         public async Task Update(ParameterAddUpdateModel model)
         {
-            // Checks if parameter name already exists for another parameter in the same entity
-            var res = _uow.ParameterRepository.Query().Any(p => p.ParameterName == model.ParameterName && p.ParameterId != model.ParameterId && p.EntityId == model.EntityId);
-            if (res)
-            {
-                // Throws exception if parameter name already exists
-                throw new Exception("Parameter name already exists in this entity");
-            }
+            var exists = await _uow.ParameterRepository.Query()
+                .AnyAsync(p => p.ParameterName == model.ParameterName
+                               && p.ParameterId != model.ParameterId
+                               && p.TenantId == model.TenantId);
 
-            // Retrieves the existing parameter with computed values
-            var parameters = _uow.ParameterRepository.Query()
+            if (exists)
+                throw new Exception("Parameter name already exists in this tenant");
+
+            var parameter = await _uow.ParameterRepository.Query()
                 .Include(x => x.ComputedValues)
-                .FirstOrDefault(f => f.ParameterId == model.ParameterId && f.EntityId == model.EntityId) ?? throw new Exception("Parameter Not exists in this entity");
-            var createdBy = parameters.CreatedBy;
-            // Maps the updated model to the existing entity
-            var parameterEntities = _mapper.Map<ParameterModel, Parameter>(model, parameters);
-            parameters.CreatedBy = createdBy;
-            // Sets the update timestamp to current UTC time
-            parameterEntities.UpdatedByDateTime = DateTime.UtcNow;
-            parameterEntities.UpdatedByDateTime = DateTime.UtcNow;
+                .FirstOrDefaultAsync(f => f.ParameterId == model.ParameterId
+                                          && f.TenantId == model.TenantId)
+                ?? throw new InvalidOperationException("Parameter not found.");
 
-            // Updates the parameter entity in the repository
-            _uow.ParameterRepository.Update(parameterEntities);
-            // Commits the changes to the database
+            var createdBy = parameter.CreatedBy;
+            var createdDate = parameter.CreatedByDateTime;
+
+            _mapper.Map(model, parameter);
+
+            parameter.CreatedBy = createdBy;
+            parameter.CreatedByDateTime = createdDate;
+
+            parameter.UpdatedByDateTime = DateTime.UtcNow;
+            parameter.UpdatedBy = model.UpdatedBy ?? "System";
+
             await _uow.CompleteAsync();
-        }
 
+        }
         /// <summary>
         /// Exports selected parameters to an Excel file.
         /// </summary>
-        /// <param name="entityId">The entity ID.</param>
+        /// <param name="tenantId">The entity ID.</param>
         /// <param name="Identifier">The identifier for the parameter type.</param>
         /// <param name="selectedParameterIds">A list of selected parameter IDs to export.</param>
         /// <returns>A task that represents the asynchronous operation, with a stream containing the exported Excel file.</returns>
-        public async Task<Stream> ExportParameter(int entityId, int Identifier, [FromBody] List<int> selectedParameterIds)
+        public async Task<Stream> ExportParameter(int tenantId, int Identifier, ExportRequestModel request)
         {
-            IQueryable<ParameterCsvModel> parameters;
-            var sheetName = "";
+            var query = from parameter in _uow.ParameterRepository.Query()
+                        join datatype in _uow.DataTypeRepository.Query()
+                        on parameter.DataTypeId equals datatype.DataTypeId into datatypeJoin
+                        from datatype in datatypeJoin.DefaultIfEmpty()
+                        join condition in _uow.ConditionRepository.Query()
+                        on parameter.ConditionId equals condition.ConditionId into conditionJoin
+                        from condition in conditionJoin.DefaultIfEmpty()
+                        where parameter.TenantId == tenantId && parameter.Identifier == Identifier
+                        select new ParameterCsvModel
+                        {
+                            ParameterId = parameter.ParameterId,
+                            ParameterName = parameter.ParameterName,
+                            IsMandatory = parameter.IsMandatory,
+                            DataTypeId = parameter.DataTypeId,
+                            DataTypeName = datatype != null ? datatype.DataTypeName : null,
 
-            // Determines query and sheet name based on identifier
-            if (Identifier == 1)
+                        };
+
+            if (request.HasSelection)
             {
-                // Builds query for customer parameters
-                parameters = from parameter in _uow.ParameterRepository.Query()
-                             join datatype in _uow.DataTypeRepository.Query()
-                             on parameter.DataTypeId equals datatype.DataTypeId
-                             join entity in _uow.EntityRepository.Query()
-                             on parameter.EntityId equals entity.EntityId
-                             join condition in _uow.ConditionRepository.Query()
-                             on parameter.ConditionId equals condition.ConditionId
-                             where parameter.EntityId == entityId && parameter.Identifier == 1
-                             select new ParameterCsvModel
-                             {
-                                 ParameterId = parameter.ParameterId,
-                                 ParameterName = parameter.ParameterName,
-                                 HasFactors = parameter.HasFactors,
-                                 Identifier = parameter.Identifier,
-                                 IsKyc = parameter.IsKyc,
-                                 IsRequired = parameter.IsRequired,
-                                 EntityId = parameter.EntityId,
-                                 EntityName = entity.EntityName,
-                                 DataTypeId = parameter.DataTypeId,
-                                 DataTypeName = datatype.DataTypeName,
-                                 ConditionId = parameter.ConditionId,
-                                 ConditionValue = condition.ConditionValue,
-                                 FactorOrder = parameter.FactorOrder
-                             };
-                sheetName = "Customer-Parameters";
+                query = query.Where(p => request.SelectedIds!.Contains(p.ParameterId));
             }
-            else
+            else if (!string.IsNullOrWhiteSpace(request.SearchTerm))
             {
-                // Builds query for product parameters
-                parameters = from parameter in _uow.ParameterRepository.Query()
-                             join datatype in _uow.DataTypeRepository.Query()
-                             on parameter.DataTypeId equals datatype.DataTypeId
-                             join entity in _uow.EntityRepository.Query()
-                             on parameter.EntityId equals entity.EntityId
-                             join condition in _uow.ConditionRepository.Query()
-                             on parameter.ConditionId equals condition.ConditionId
-                             where parameter.EntityId == entityId && parameter.Identifier == 2
-                             select new ParameterCsvModel
-                             {
-                                 ParameterId = parameter.ParameterId,
-                                 ParameterName = parameter.ParameterName,
-                                 HasFactors = parameter.HasFactors,
-                                 Identifier = parameter.Identifier,
-                                 IsKyc = parameter.IsKyc,
-                                 IsRequired = parameter.IsRequired,
-                                 EntityId = parameter.EntityId,
-                                 EntityName = entity.EntityName,
-                                 DataTypeId = parameter.DataTypeId,
-                                 DataTypeName = datatype.DataTypeName,
-                                 ConditionId = parameter.ConditionId,
-                                 ConditionValue = condition.ConditionValue,
-                                 FactorOrder = parameter.FactorOrder
-                             };
-                sheetName = "Product-Parameters";
+                string search = request.SearchTerm.ToLower();
+                query = query.Where(p =>
+                    (p.ParameterName != null && p.ParameterName.Contains(search)) ||
+                    (p.DataTypeName != null && p.DataTypeName.Contains(search))
+                );
             }
 
-            // Filters by selected parameter IDs if provided
-            if (selectedParameterIds != null && selectedParameterIds.Count > 0)
-            {
-                parameters = parameters.Where(query => selectedParameterIds.Contains(query.ParameterId));
-            }
+            var data = await query.ToListAsync();
+            string sheetName = Identifier == 1 ? "Customer-Parameters" : "Product-Parameters";
 
-            // Executes the query and retrieves results
-            var Parameters = await parameters.ToListAsync();
-            // Maps the results to CSV models
-            var models = _mapper.Map<List<ParameterCsvModel>>(Parameters);
-
-            // Sets up Excel package license context
-            ExcelPackage.LicenseContext = LicenseContext.NonCommercial;
-            using var package = new ExcelPackage();
-            // Creates worksheet with specified name
-            var worksheet = package.Workbook.Worksheets.Add(sheetName);
-
-            // Gets properties of ParameterCsvModel for column headers
-            var properties = typeof(ParameterCsvModel).GetProperties();
-            for (int col = 0; col < properties.Length; col++)
-            {
-                // Sets column headers
-                worksheet.Cells[1, col + 1].Value = properties[col].Name;
-            }
-
-            // Populates worksheet with data
-            for (int row = 0; row < models.Count; row++)
-            {
-                for (int col = 0; col < properties.Length; col++)
-                {
-                    // Sets cell values from model properties
-                    worksheet.Cells[row + 2, col + 1].Value = properties[col].GetValue(models[row]);
-                }
-            }
-
-            // Auto-fits columns for better readability
-            worksheet.Cells.AutoFitColumns();
-
-            // Creates memory stream and saves Excel package to it
-            var memoryStream = new MemoryStream();
-            package.SaveAs(memoryStream);
-            memoryStream.Position = 0;
-            return memoryStream;
+            return await _exportService.ExportToExcel(
+                data,
+                sheetName,
+                ["HasFactors", "Identifier", "IsKyc", "TenantId", "ConditionId", "ConditionValue", "FactorOrder", "EntityName"]
+            );
         }
 
         /// <summary>
         /// Imports parameter records from an Excel file into the database.
         /// </summary>
-        /// <param name="entityId">The entity ID.</param>
+        /// <param name="tenantId">The entity ID.</param>
         /// <param name="fileStream">The file stream containing the Excel data to import.</param>
         /// <param name="Identifier">The identifier for the parameter type.</param>
         /// <param name="createdBy">The user who is performing the import operation.</param>
         /// <returns>A task that represents the asynchronous operation, with a string message describing the result.</returns>
-        public async Task<string> ImportEntities(int entityId, Stream fileStream, int Identifier, string createdBy)
+        public async Task<string> ImportEntities(int tenantId, Stream fileStream, int Identifier, string createdBy)
         {
             ExcelPackage.LicenseContext = LicenseContext.NonCommercial;
             using var package = new ExcelPackage(fileStream);
@@ -436,13 +382,13 @@ namespace EligibilityPlatform.Application.Services
                 {
                     var parameterName = worksheet.Cells[row, 1].Text?.Trim();
                     var dataTypeId = worksheet.Cells[row, 3].Text?.Trim();
-                    var entityIdStr = entityId;
+                    var tenantIdStr = tenantId;
                     var isMandatory = worksheet.Cells[row, 4].Text?.Trim();
 
                     // inside loop
 
 
-                    string excelKey = $"{parameterName?.ToLower()}_{entityIdStr}";
+                    string excelKey = $"{parameterName?.ToLower()}_{tenantIdStr}";
 
                     if (excelDuplicateCheck.Contains(excelKey))
                     {
@@ -468,7 +414,7 @@ namespace EligibilityPlatform.Application.Services
                         DataTypeId = parsedDataTypeId,
                         Identifier = Identifier,
                         IsRequired = bool.TryParse(isMandatory, out bool isRequired) && isRequired,
-                        EntityId = entityIdStr
+                        TenantId = tenantIdStr
                     };
 
                     models.Add(model);
@@ -484,7 +430,7 @@ namespace EligibilityPlatform.Application.Services
                 foreach (var model in models)
                 {
                     bool exists = await _uow.ParameterRepository.Query().AnyAsync(p =>
-                        (p.ParameterName == model.ParameterName && p.EntityId == model.EntityId)
+                        (p.ParameterName == model.ParameterName && p.TenantId == model.TenantId)
 
                        );
 
@@ -541,6 +487,10 @@ namespace EligibilityPlatform.Application.Services
         /// <returns>The number of rows with data.</returns>
         static int GetRowCount(ExcelWorksheet worksheet)
         {
+            if (worksheet.Dimension == null)
+            {
+                return 0;
+            }
             // Gets the last row number from worksheet dimensions
             int lastRow = worksheet.Dimension.End.Row;
             int lastNonEmptyRow = 0;
@@ -567,14 +517,14 @@ namespace EligibilityPlatform.Application.Services
         /// <summary>
         /// Removes multiple parameters by their IDs for a specific entity.
         /// </summary>
-        /// <param name="entityId">The entity ID.</param>
+        /// <param name="tenantId">The entity ID.</param>
         /// <param name="ids">A list of parameter IDs to remove.</param>
         /// <returns>A task representing the asynchronous operation.</returns>
-        public async Task RemoveMultiple(int entityId, List<int> ids)
+        public async Task RemoveMultiple(int tenantId, List<int> ids)
         {
             // Fetch all parameters matching the provided IDs and entity
             var parameters = await _uow.ParameterRepository.Query()
-                .Where(f => ids.Contains(f.ParameterId) && f.EntityId == entityId)
+                .Where(f => ids.Contains(f.ParameterId) && f.TenantId == tenantId)
                 .ToListAsync();
 
             foreach (var item in parameters)
@@ -611,14 +561,14 @@ namespace EligibilityPlatform.Application.Services
         /// <summary>
         /// Gets parameters by product for a specific entity and product ID.
         /// </summary>
-        /// <param name="entityId">The entity ID.</param>
+        /// <param name="tenantId">The entity ID.</param>
         /// <param name="productId">The product ID.</param>
         /// <returns>A list of ParameterModel for the specified entity and product ID.</returns>
-        public List<ParameterModel>? GetParameterByProducts(int entityId, int productId)
+        public List<ParameterModel>? GetParameterByProducts(int tenantId, int productId)
         {
             // Retrieves the product by entity ID and product ID
             var product = _uow.ProductRepository.Query()
-                .FirstOrDefault(p => p.EntityId == entityId && p.ProductId == productId);
+                .FirstOrDefault(p => p.TenantId == tenantId && p.ProductId == productId);
 
             // Returns null if product not found
             if (product == null)
@@ -626,23 +576,91 @@ namespace EligibilityPlatform.Application.Services
 
             // Retrieves all parameters for the product's entity
             var parameters = _uow.ParameterRepository.Query()
-                .Where(p => p.EntityId == product.EntityId)
+                .Where(p => p.TenantId == product.TenantId)
                 .ToList();
 
             // Maps parameters to ParameterModel objects
             return _mapper.Map<List<ParameterModel>?>(parameters);
+        }
+        public async Task<List<SystemParameterModel>> GetSystemParameters()
+        {
+            var systemParams = await _uow.SystemParameterRepository.Query().ToListAsync();
+            if (systemParams.Count == 0)
+            {
+                // Seed default values
+                var defaults = new List<SystemParameter>
+                {
+                    new() { Name = "NationalId", Description = "National Identity Number" },
+                    new() { Name = "LoanNo", Description = "Loan Number" },
+                    new() { Name = "Score", Description = "Credit Score" },
+                    new() { Name = "Age", Description = "Customer Age" },
+                    new() { Name = "Salary", Description = "Monthly Salary" },
+                };
+
+                _uow.SystemParameterRepository.AddRange(defaults);
+                await _uow.CompleteAsync();
+                systemParams = await _uow.SystemParameterRepository.Query().ToListAsync();
+            }
+
+            return _mapper.Map<List<SystemParameterModel>>(systemParams);
+        }
+
+        public async Task AddSystemParameter(SystemParameterModel model)
+        {
+            var exists = await _uow.SystemParameterRepository.Query()
+                .AnyAsync(p => p.Name == model.Name);
+
+            if (exists)
+                throw new Exception("Source Parameter name already exists.");
+
+            var entity = _mapper.Map<SystemParameter>(model);
+
+            _uow.SystemParameterRepository.Add(entity);
+            await _uow.CompleteAsync();
+        }
+
+        public async Task UpdateSystemParameter(SystemParameterModel model)
+        {
+            var entity = await _uow.SystemParameterRepository.Query()
+                .FirstOrDefaultAsync(p => p.Id == model.Id)
+                ?? throw new Exception("Source Parameter not found.");
+
+            var exists = await _uow.SystemParameterRepository.Query()
+                .AnyAsync(p => p.Name == model.Name && p.Id != model.Id);
+
+            if (exists)
+                throw new Exception("Source Parameter name already exists.");
+
+            entity.Name = model.Name;
+            entity.Description = model.Description;
+
+            _uow.SystemParameterRepository.Update(entity);
+            await _uow.CompleteAsync();
+        }
+
+        public async Task DeleteSystemParameter(int id)
+        {
+            var entity = await _uow.SystemParameterRepository.Query()
+                .FirstOrDefaultAsync(p => p.Id == id)
+                ?? throw new Exception("Source Parameter not found.");
+
+            // Optional: Check usage in ParameterBinding if stricter integrity is needed, 
+            // but for now allowing delete (cascading or manual cleanup might be expected).
+
+            _uow.SystemParameterRepository.Remove(entity);
+            await _uow.CompleteAsync();
         }
 
         /// <summary>
         /// Downloads an Excel template for parameters.
         /// </summary>
         /// <returns>A task that represents the asynchronous operation, with the Excel file as a byte array.</returns>
-        public async Task<byte[]> DownloadTemplate()
+        public async Task<byte[]> DownloadTemplate(int tenantId)
         {
             // Fetches required data from services
             List<DataTypeModel> dataTypes = _dataTypeService.GetAll();
-            List<ConditionModel> conditions = _conditionService.GetAll();
-            List<EntityModel> entities = _entityService.GetAll();
+            //List<ConditionModel> conditions = _conditionService.GetAll();
+            //List<EntityModel> entities = _entityService.GetAll();
 
             // Sanitizes data type names for Excel range compatibility
             dataTypes.ForEach(dataType => dataType.DataTypeName = SanitizeRangeName(dataType.DataTypeName ?? ""));
@@ -665,8 +683,8 @@ namespace EligibilityPlatform.Application.Services
             sheet.Cells[1, 17].Value = "DataTypeId";
             sheet.Cells[1, 19].Value = "ConditionValue";
             sheet.Cells[1, 20].Value = "ConditionId";
-            sheet.Cells[1, 22].Value = "EntityName";
-            sheet.Cells[1, 23].Value = "EntityId";
+            //sheet.Cells[1, 22].Value = "EntityName";
+            //sheet.Cells[1, 23].Value = "TenantId";
             sheet.Cells[1, 24].Value = "FactorOptions";
             sheet.Cells[1, 25].Value = "FactorOrderValues";
 
@@ -709,10 +727,10 @@ namespace EligibilityPlatform.Application.Services
             // Populates auxiliary columns with data
             PopulateColumn(sheet, [.. dataTypes.Select(d => d.DataTypeName ?? "")], 16);
             PopulateColumn(sheet, [.. dataTypes.Select(d => d.DataTypeId.ToString() ?? "")], 17);
-            PopulateColumn(sheet, [.. conditions.Select(c => c.ConditionValue ?? "")], 19);
-            PopulateColumn(sheet, [.. conditions.Select(c => c.ConditionId.ToString())], 20);
-            PopulateColumn(sheet, [.. entities.Select(e => e.EntityName ?? "")], 22);
-            PopulateColumn(sheet, [.. entities.Select(e => e.EntityId.ToString())], 23);
+            //PopulateColumn(sheet, [.. conditions.Select(c => c.ConditionValue ?? "")], 19);
+            //PopulateColumn(sheet, [.. conditions.Select(c => c.ConditionId.ToString())], 20);
+            //PopulateColumn(sheet, [.. entities.Select(e => e.EntityName ?? "")], 22);
+            //PopulateColumn(sheet, [.. entities.Select(e => e.TenantId.ToString())], 23);
 
             // Applies dropdown validations to various columns
             ApplyDropdown(sheet, "DataTypeNameRange", "B", 16, 100);

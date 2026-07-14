@@ -1,9 +1,10 @@
-﻿using EligibilityPlatform.Application.Attributes;
-using EligibilityPlatform.Application.Services.Inteface;
-using EligibilityPlatform.Domain.Models;
+﻿using MEligibilityPlatform.Application.Constants;
+using MEligibilityPlatform.Application.Services.Interface;
+using MEligibilityPlatform.Domain.Models;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
-namespace EligibilityPlatform.Controllers
+namespace MEligibilityPlatform.Controllers
 {
     /// <summary>
     /// API controller for managing e-card operations.
@@ -27,15 +28,15 @@ namespace EligibilityPlatform.Controllers
         /// </summary>
         /// <returns>An <see cref="IActionResult"/> containing a list of <see cref="EcardListModel"/> objects.</returns>
         /// 
-        [RequireRole("View Cards Screen")]
+        [Authorize(Policy = Permissions.ECard.View)]
 
         [HttpGet("getall")]
-        public IActionResult Get()
+        public async Task<IActionResult> Get()
         {
             /// <summary>
             /// Retrieves all e-card records for the current user's entity from the service.
             /// </summary>
-            List<EcardListModel> result = _ecardService.GetAll(User.GetEntityId());
+            List<EcardListModel> result = await _ecardService.GetAll(User.GetTenantId());
 
             /// <summary>
             /// Returns successful response with the retrieved e-card records.
@@ -49,7 +50,7 @@ namespace EligibilityPlatform.Controllers
         /// <param name="id">The unique identifier of the e-card.</param>
         /// <returns>An <see cref="IActionResult"/> containing the <see cref="EcardListModel"/> if found; otherwise, not found.</returns>
         /// 
-        [RequireRole("View Cards Screen")]
+        [Authorize(Policy = Permissions.ECard.View)]
 
         [HttpGet("{id}")]
         public IActionResult Get(int id)
@@ -57,7 +58,7 @@ namespace EligibilityPlatform.Controllers
             /// <summary>
             /// Retrieves a specific e-card record by ID for the current user's entity from the service.
             /// </summary>
-            var result = _ecardService.GetById(User.GetEntityId(), id);
+            var result = _ecardService.GetById(User.GetTenantId(), id);
 
             /// <summary>
             /// Checks if the e-card record was found.
@@ -84,7 +85,7 @@ namespace EligibilityPlatform.Controllers
         /// <param name="ecard">The <see cref="EcardAddUpdateModel"/> to add.</param>
         /// <returns>An <see cref="IActionResult"/> indicating the result of the operation.</returns>
         /// 
-        [RequireRole("Add Card")]
+        [Authorize(Policy = Permissions.ECard.Create)]
 
         [HttpPost]
         public async Task<IActionResult> Post(EcardAddUpdateModel ecard)
@@ -93,7 +94,7 @@ namespace EligibilityPlatform.Controllers
             /// Validates the model state before processing.
             /// </summary>
             /// 
-            var userName = User.Identity!.Name;
+            var userName = User.GetUserName();
             ecard.CreatedBy = userName;
             ecard.UpdatedBy = userName;
             if (!ModelState.IsValid)
@@ -107,12 +108,12 @@ namespace EligibilityPlatform.Controllers
             /// <summary>
             /// Gets the current user's entity ID.
             /// </summary>
-            var entityId = User.GetEntityId();
+            var tenantId = User.GetTenantId();
 
             /// <summary>
             /// Calls the service to add a new e-card record for the entity.
             /// </summary>
-            await _ecardService.Add(entityId, ecard);
+            await _ecardService.Add(tenantId, ecard);
 
             /// <summary>
             /// Returns successful response indicating the e-card record was created.
@@ -125,7 +126,7 @@ namespace EligibilityPlatform.Controllers
         /// </summary>
         /// <param name="ecard">The <see cref="EcardUpdateModel"/> to update.</param>
         /// <returns>An <see cref="IActionResult"/> indicating the result of the operation.</returns>
-        [RequireRole("Edit Card")]
+        [Authorize(Policy = Permissions.ECard.Edit)]
 
         [HttpPut]
         public async Task<IActionResult> Put(EcardUpdateModel ecard)
@@ -134,9 +135,9 @@ namespace EligibilityPlatform.Controllers
             /// Sets the entity ID from the current user's context.
             /// </summary>
             /// 
-            var userName = User.Identity!.Name;
+            var userName = User.GetUserName();
             ecard.UpdatedBy = userName;
-            ecard.EntityId = User.GetEntityId();
+            ecard.TenantId = User.GetTenantId();
 
             /// <summary>
             /// Validates the model state before processing.
@@ -166,7 +167,7 @@ namespace EligibilityPlatform.Controllers
         /// <param name="id">The unique identifier of the e-card to delete.</param>
         /// <returns>An <see cref="IActionResult"/> indicating the result of the operation.</returns>
         /// 
-        [RequireRole("Delete Card")]
+        [Authorize(Policy = Permissions.ECard.Delete)]
 
         [HttpDelete]
         public async Task<IActionResult> Delete(int id)
@@ -179,7 +180,7 @@ namespace EligibilityPlatform.Controllers
                 /// <summary>
                 /// Calls the service to delete an e-card record for the current user's entity.
                 /// </summary>
-                string resultMessage = await _ecardService.Delete(User.GetEntityId(), id);
+                string resultMessage = await _ecardService.Delete(User.GetTenantId(), id);
 
                 /// <summary>
                 /// Returns successful response with the delete result message.
@@ -204,7 +205,7 @@ namespace EligibilityPlatform.Controllers
         /// <param name="ids">The list of unique identifiers of the e-cards to delete.</param>
         /// <returns>An <see cref="IActionResult"/> indicating the result of the operation.</returns>
         /// 
-        [RequireRole("Delete Card")]
+        [Authorize(Policy = Permissions.ECard.Delete)]
 
         [HttpDelete("multipledelete")]
         public async Task<IActionResult> DeleteMultiple([FromBody] List<int> ids)
@@ -228,7 +229,7 @@ namespace EligibilityPlatform.Controllers
                 /// <summary>
                 /// Calls the service to delete multiple e-card records for the current user's entity.
                 /// </summary>
-                string resultMessage = await _ecardService.RemoveMultiple(User.GetEntityId(), ids);
+                string resultMessage = await _ecardService.RemoveMultiple(User.GetTenantId(), ids);
 
                 /// <summary>
                 /// Returns successful response with the delete result message.
@@ -254,7 +255,7 @@ namespace EligibilityPlatform.Controllers
         /// <param name="createdBy">The creator of the import.</param>
         /// <returns>An <see cref="IActionResult"/> indicating the result of the import operation.</returns>
         /// 
-        [RequireRole("Import Card")]
+        [Authorize(Policy = Permissions.ECard.Import)]
 
         [HttpPost("import")]
         public async Task<IActionResult> ImportECard(IFormFile file)
@@ -263,7 +264,7 @@ namespace EligibilityPlatform.Controllers
             /// Validates that a file was uploaded and has content.
             /// </summary>
             /// 
-            var userName = User.Identity!.Name;
+            var userName = User.GetUserName();
             if (file == null || file.Length == 0)
                 /// <summary>
                 /// Returns bad request response for no file uploaded.
@@ -278,7 +279,7 @@ namespace EligibilityPlatform.Controllers
                 /// <summary>
                 /// Calls the service to import e-cards from the file for the current user's entity.
                 /// </summary>
-                string resultMessage = await _ecardService.ImportECard(User.GetEntityId(), file.OpenReadStream(), userName ?? "");
+                string resultMessage = await _ecardService.ImportECard(User.GetTenantId(), file.OpenReadStream(), userName ?? "");
 
                 /// <summary>
                 /// Returns successful response with the import result message.
@@ -309,33 +310,25 @@ namespace EligibilityPlatform.Controllers
             /// <summary>
             /// Calls the service to download the e-card import template for the current user's entity.
             /// </summary>
-            var excelBytes = await _ecardService.DownloadTemplate(User.GetEntityId());
+            var excelBytes = await _ecardService.DownloadTemplate(User.GetTenantId());
 
             /// <summary>
             /// Returns the template file as a downloadable Excel document.
             /// </summary>
-            return File(excelBytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Parameter-Template.xlsm");
+            return File(excelBytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "ECard-Template.xlsx");
         }
 
-        /// <summary>
-        /// Exports selected e-cards for the current entity.
-        /// </summary>
-        /// <param name="selectedEntityIds">The list of selected e-card IDs to export.</param>
-        /// <returns>An <see cref="IActionResult"/> containing the exported file.</returns>
-        /// 
-        [RequireRole("Export Card")]
-
+        [Authorize(Policy = Permissions.ECard.Export)]
         [HttpPost("export")]
-        public async Task<IActionResult> ExportECard([FromBody] List<int> selectedEntityIds)
+        public async Task<IActionResult> ExportECard([FromBody] ExportRequestModel request)
         {
-            /// <summary>
-            /// Calls the service to export e-cards for the current user's entity.
-            /// </summary>
-            var stream = await _ecardService.ExportECard(User.GetEntityId(), selectedEntityIds);
+            // Exports e-cards to a stream based on standardized logic
+            var stream = await _ecardService.ExportECard(User.GetTenantId(), request);
 
-            /// <summary>
-            /// Returns the exported file as a downloadable Excel document.
-            /// </summary>
+            if (stream == null || stream.Length == 0)
+                return Ok(new ResponseModel { IsSuccess = false, Message = GlobalcConstants.NoRecordsToExport });
+
+            // Returns the exported file as a downloadable Excel file
             return File(stream, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Ecards.xlsx");
         }
     }

@@ -1,13 +1,13 @@
 ﻿using System.ComponentModel.DataAnnotations;
-using AutoMapper;
-using EligibilityPlatform.Application.Services.Inteface;
-using EligibilityPlatform.Application.UnitOfWork;
-using EligibilityPlatform.Domain.Entities;
-using EligibilityPlatform.Domain.Models;
+using MapsterMapper;
+using MEligibilityPlatform.Application.Services.Interface;
+using MEligibilityPlatform.Application.UnitOfWork;
+using MEligibilityPlatform.Domain.Entities;
+using MEligibilityPlatform.Domain.Models;
 using Microsoft.EntityFrameworkCore;
-using DataType = EligibilityPlatform.Domain.Entities.DataType;
+using DataType = MEligibilityPlatform.Domain.Entities.DataType;
 
-namespace EligibilityPlatform.Application.Services
+namespace MEligibilityPlatform.Application.Services
 {
     /// <summary>
     /// Service class for managing data types.
@@ -57,7 +57,7 @@ namespace EligibilityPlatform.Application.Services
         public List<DataTypeModel> GetAll()
         {
             // Retrieves all data type entities from the repository
-            var dataTypes = _uow.DataTypeRepository.GetAll();
+            var dataTypes = _uow.DataTypeRepository.Query().AsNoTracking().ToList();
             // Maps the data type entities to DataTypeModel objects and returns the list
             return _mapper.Map<List<DataTypeModel>>(dataTypes);
         }

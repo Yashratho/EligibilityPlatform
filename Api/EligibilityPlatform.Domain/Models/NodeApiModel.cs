@@ -1,7 +1,7 @@
 ﻿using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Serialization;
 
-namespace EligibilityPlatform.Domain.Models
+namespace MEligibilityPlatform.Domain.Models
 {
     public class NodeApiModel
     {
@@ -49,6 +49,7 @@ namespace EligibilityPlatform.Domain.Models
 
         [Range(1, int.MaxValue, ErrorMessage = "ExecutionOrder must be greater than 0.")]
         public int? ExecutionOrder { get; set; }
+        public int TenantId { get; set; }
 
 
     }

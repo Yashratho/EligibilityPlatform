@@ -1,48 +1,81 @@
-import { Injectable } from '@angular/core';
-import { environment } from '../../../../environments/environment';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
+import { Injectable } from '@angular/core';
 import { catchError, Observable, throwError } from 'rxjs';
+import { environment } from '../../../../environments/environment';
 
 @Injectable({
-  providedIn: 'root'
+    providedIn: 'root'
 })
 export class RoleService {
-  private apiUrl = environment.apiUrl;
 
-  constructor(private http: HttpClient) { }
+    private apiUrl = environment.apiUrl;
 
-  getGroupList() {
-    return this.http.get<any>(`${this.apiUrl}/securitygroup/getall`).pipe(catchError(this.handleError))
-  }
+    constructor(private http: HttpClient) { }
 
-  getUnAssignedRolesByGroupId(groupId:number) {
-    return this.http.get<any>(`${this.apiUrl}/grouprole/getUnAssignedRolesByGroupId?groupId=${groupId}`).pipe(catchError(this.handleError))
-  }
-
-  getAssignedRolesByGroupId(groupId:number) {
-    return this.http.get<any>(`${this.apiUrl}/grouprole/getAssignedRolesByGroupId?groupId=${groupId}`).pipe(catchError(this.handleError))
-  }
-
-  addRole(payload: any) {
-    return this.http
-      .post<any>(`${this.apiUrl}/grouprole`, payload)
-      .pipe(catchError(this.handleError));
-  }
-
-  deleteRole(payload: any) {
-    return this.http.delete<any>(`${this.apiUrl}/grouprole`, { body: payload }).pipe(catchError(this.handleError));
-  }
-
-  private handleError(error: HttpErrorResponse): Observable<never> {
-    let errorMessage = 'An unknown error occurred!';
-    console.log("error.error ", error.error)
-    if (error.error instanceof ErrorEvent) {
-      errorMessage = `Error: ${error.error.message}`;
+    addUsers(payload: any) {
+        return this.http
+            .post<any>(`${this.apiUrl}/userrole`, payload)
+            .pipe(catchError(this.handleError));
     }
-    else {
-      errorMessage = `${error.error.message}`;
+
+    getRoleList() {
+        return this.http.get<any>(`${this.apiUrl}/securityrole/getall`).pipe(catchError(this.handleError))
     }
-    console.log("errorMessage ===>", errorMessage)
-    return throwError(() => new Error(errorMessage));
-  }
+
+    getAssignedUserbyId(id: number) {
+        return this.http.get<any>(`${this.apiUrl}/userrole/${id}`).pipe(catchError(this.handleError))
+    }
+
+    private handleError(error: HttpErrorResponse): Observable<never> {
+        let errorMessage = 'An unknown error occurred!';
+        console.log("error.error ", error.error)
+        if (error.error instanceof ErrorEvent) {
+            // Client-side error
+            errorMessage = `Error: ${error.error.message}`;
+        }
+        else {
+            // Server-side error
+            errorMessage = `${error.error.message}`;
+        }
+        console.log("errorMessage ===>", errorMessage)
+        return throwError(() => new Error(errorMessage));
+    }
+
+    addRole(payload: any) {
+        return this.http
+            .post<any>(`${this.apiUrl}/securityrole`, payload)
+            .pipe(catchError(this.handleError));
+    }
+
+    addAssignedUser(payload: any) {
+        return this.http
+            .post<any>(`${this.apiUrl}/securityrole`, payload)
+            .pipe(catchError(this.handleError));
+    }
+
+    updateRoleDetails(payload: any) {
+        return this.http
+            .put<any>(`${this.apiUrl}/securityrole`, payload)
+            .pipe(catchError(this.handleError));
+    }
+
+    updateAssignedUser(payload: any) {
+        return this.http
+            .put<any>(`${this.apiUrl}/securityrole`, payload)
+            .pipe(catchError(this.handleError));
+    }
+
+    deleteRoleWithId(id: number) {
+        return this.http
+            .delete<any>(`${this.apiUrl}/securityrole?id=${id}`)
+            .pipe(catchError(this.handleError));
+    }
+
+    deleteAssignedUser(userId: number | null, roleId: number | null) {
+        return this.http.delete<any>(`${this.apiUrl}/userrole/deleteByUserIdAndRoleId?userId=${userId}&roleId=${roleId}`).pipe(catchError(this.handleError))
+    }
+
+    getUserRoleCount(userId: number) {
+        return this.http.get<any>(`${this.apiUrl}/userrole/count?userId=${userId}`).pipe(catchError(this.handleError))
+    }
 }

@@ -1,7 +1,8 @@
 ﻿using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Serialization;
+using Microsoft.AspNetCore.Http;
 
-namespace EligibilityPlatform.Domain.Models
+namespace MEligibilityPlatform.Domain.Models
 {
     public class ProductModel
     {
@@ -16,19 +17,18 @@ namespace EligibilityPlatform.Domain.Models
         public string? ProductName { get; set; }
 
         [Range(1, int.MaxValue, ErrorMessage = "CategoryId must be greater than 0.")]
-        public int? CategoryId { get; set; }
+        public int CategoryId { get; set; }
 
         // CategoryName: optional string, max length 50 characters
         [StringLength(50, ErrorMessage = "CategoryName cannot exceed 50 characters.")]
         public string? CategoryName { get; set; }
 
-        [JsonIgnore]
-        public int EntityId { get; set; }
+        public int TenantId { get; set; }
 
         [StringLength(10, ErrorMessage = "Code cannot exceed 10 characters.")]
         public string? Code { get; set; }
 
-        public byte[]? ProductImage { get; set; }
+        public string? ProductImagePath { get; set; }
 
         public string? Narrative { get; set; }
         [RegularExpression(
@@ -38,13 +38,11 @@ namespace EligibilityPlatform.Domain.Models
         [StringLength(50, ErrorMessage = "Description cannot exceed 50 characters.")]
         public string? Description { get; set; }
 
-        [StringLength(20, ErrorMessage = "MimeType cannot exceed 20 characters.")]
-        public string? MimeType { get; set; }
-
         public int? ExceptionId { get; set; }
 
         [Range(0, double.MaxValue, ErrorMessage = "MaxEligibleAmount must be non-negative.")]
         public decimal? MaxEligibleAmount { get; set; }
+        public int? ProductImageId { get; set; }
     }
     public class ProductListModel : ProductModel
     {
@@ -52,15 +50,18 @@ namespace EligibilityPlatform.Domain.Models
         public string? CreatedBy { get; set; }
         public DateTime CreatedByDateTime { get; set; }
         public string? UpdatedBy { get; set; }
-        public new int EntityId { get; set; }
+        public new int TenantId { get; set; }
 
     }
     public class ProductAddUpdateModel : ProductModel
     {
+        public bool RemoveOldImage { get; set; }
         [JsonIgnore]
         public string? CreatedBy { get; set; }
         [JsonIgnore]
         public string? UpdatedBy { get; set; }
+        [JsonIgnore]
+        public IFormFile? ProductImageFile { get; set; }
     }
     public class ProductDescription
     {
@@ -69,12 +70,11 @@ namespace EligibilityPlatform.Domain.Models
         public string? ProductName { get; set; }
         public int? CategoryId { get; set; }
         public string? CategoryName { get; set; }
-        public int EntityId { get; set; }
+        public int TenantId { get; set; }
         public string? EntityName { get; set; }
-        public byte[]? ProductImage { get; set; }
+        public string? ProductImagePath { get; set; }
         public string? Narrative { get; set; }
         public string? Description { get; set; }
-        public string? MimeType { get; set; }
     }
     public class ProductIdAndNameModel
     {
@@ -82,7 +82,7 @@ namespace EligibilityPlatform.Domain.Models
 
         public string? ProductName { get; set; }
 
-        public byte[]? ProductImage { get; set; }
+        public string? ProductImagePath { get; set; }
 
     }
     public class ProductEligibleModel

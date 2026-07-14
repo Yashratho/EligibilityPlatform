@@ -1,12 +1,12 @@
-﻿using EligibilityPlatform.Application.Attributes;
-using EligibilityPlatform.Application.Services.Inteface;
-using EligibilityPlatform.Domain.Entities;
-using EligibilityPlatform.Domain.Models;
-//using EligibilityPlatform.Infrastructure.Migrations;
+﻿using MEligibilityPlatform.Application.Constants;
+using MEligibilityPlatform.Application.Services.Interface;
+using MEligibilityPlatform.Domain.Entities;
+using MEligibilityPlatform.Domain.Models;
+//using MEligibilityPlatform.Infrastructure.Migrations;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
-namespace EligibilityPlatform.Controllers
+namespace MEligibilityPlatform.Controllers
 {
     /// <summary>
     /// API controller for managing bulk import operations.
@@ -29,7 +29,7 @@ namespace EligibilityPlatform.Controllers
         /// Retrieves all import document history records.
         /// </summary>
         /// <returns>An <see cref="IActionResult"/> containing a list of <see cref="ImportDocument"/> objects or not found if none exist.</returns>
-        [RequireRole("View Bulk Import Screen")]
+        [Authorize(Policy = Permissions.BulkImport.View)]
 
         [HttpGet("getAll")]
         public IActionResult Get()
@@ -62,7 +62,7 @@ namespace EligibilityPlatform.Controllers
         /// <param name="id">The document ID.</param>
         /// <returns>An <see cref="IActionResult"/> containing the file or not found if it does not exist.</returns>
         /// 
-        [RequireRole("Download Bulk Import")]
+        [Authorize(Policy = Permissions.BulkImport.DownloadImportedFile)]
 
         [HttpPost("download")]
         public async Task<IActionResult> GetimportedFile([FromForm] int id)
@@ -102,7 +102,7 @@ namespace EligibilityPlatform.Controllers
             /// <summary>
             /// Calls the service to download the import template for the specified list.
             /// </summary>
-            byte[] excelBytes = await _bulkImportService.DownloadTemplate(User.GetEntityId(), selectedList);
+            byte[] excelBytes = await _bulkImportService.DownloadTemplate(User.GetTenantId(), selectedList);
 
             /// <summary>
             /// Returns the template file as a downloadable Excel document.
@@ -117,7 +117,7 @@ namespace EligibilityPlatform.Controllers
         /// <param name="createdBy">The creator of the import.</param>
         /// <returns>An <see cref="IActionResult"/> indicating the result of the import operation.</returns>
         /// 
-        [RequireRole("Import Bulk Import")]
+        [Authorize(Policy = Permissions.BulkImport.Import)]
 
         [HttpPost("import")]
         public async Task<IActionResult> BulkImport(IFormFile file)
@@ -126,7 +126,7 @@ namespace EligibilityPlatform.Controllers
             /// Validates that a file was uploaded and has content.
             /// </summary>
             /// 
-            var userName = User.Identity!.Name ?? "";
+            var userName = User.GetUserName() ?? "";
             var createdBy = userName;
             if (file == null || file.Length == 0)
                 /// <summary>
@@ -139,11 +139,11 @@ namespace EligibilityPlatform.Controllers
             /// </summary>
             try
             {
-                var entityId = User.GetEntityId();
+                var tenantId = User.GetTenantId();
                 /// <summary>
                 /// Calls the service to perform the bulk import operation.
                 /// </summary>
-                string resultMessage = await _bulkImportService.BulkImport(file.OpenReadStream(), file.FileName, createdBy, entityId);
+                string resultMessage = await _bulkImportService.BulkImport(file.OpenReadStream(), file.FileName, createdBy, tenantId);
 
                 /// <summary>
                 /// Returns successful response with the import result message.

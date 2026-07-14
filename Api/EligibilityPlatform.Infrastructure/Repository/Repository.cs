@@ -1,15 +1,14 @@
 ﻿using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
-using EligibilityPlatform.Application.Repository;
-using EligibilityPlatform.Domain.Entities;
-using EligibilityPlatform.Domain.Enums;
-using EligibilityPlatform.Infrastructure.Context;
-using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Routing;
+using MEligibilityPlatform.Application.Repository;
+using MEligibilityPlatform.Application.Services.Interface;
+using MEligibilityPlatform.Domain.Entities;
+using MEligibilityPlatform.Domain.Enums;
+using MEligibilityPlatform.Infrastructure.Context;
 using Microsoft.EntityFrameworkCore;
 using Newtonsoft.Json;
 
-namespace EligibilityPlatform.Infrastructure.Repository
+namespace MEligibilityPlatform.Infrastructure.Repository
 {
     /// <summary>
     /// Abstract base repository implementation providing common CRUD operations and maker-checker pattern support.
@@ -34,8 +33,8 @@ namespace EligibilityPlatform.Infrastructure.Repository
         /// Initializes a new instance of the <see cref="Repository{T}"/> class.
         /// </summary>
         /// <param name="context">The database context used for data operations.</param>
-        /// <param name="httpContextAccessor">Provides access to the current HTTP context for user-related data.</param>
-        public Repository(EligibilityDbContext context, IHttpContextAccessor httpContextAccessor)
+        /// <param name="userContext">Provides access to the current user/request context.</param>
+        public Repository(EligibilityDbContext context, IUserContextService userContext)
         {
             // Initializes the database context dependency
             _context = context;
@@ -43,17 +42,14 @@ namespace EligibilityPlatform.Infrastructure.Repository
             _entity = context.Set<T>();
             // Sets the maker-checker entity set
             _makerCheckerEntity = context.Set<MakerChecker>();
-
+            var tenantId = userContext?.GetTenantId() ?? 0;
             // Determines if maker-checker pattern is enabled from settings
-            isMakerCheckerEnable = context.Set<Setting>().FirstOrDefault()?.IsMakerCheckerEnable ?? false;
-            // Extracts user ID from HTTP context claims
-            if (httpContextAccessor != null && httpContextAccessor.HttpContext != null)
-            {
-                userId = int.TryParse(httpContextAccessor.HttpContext.User.Claims.FirstOrDefault(c => c.Type == "UserId")?.Value, out int parsedUserId) ? parsedUserId : 0;
-            }
-            // Gets controller and action names from HTTP context
-            var controller = GetControllerName(httpContextAccessor!);
-            var action = GetActionName(httpContextAccessor!);
+            isMakerCheckerEnable = context.Set<Setting>().Where(t => t.TenantId == tenantId).FirstOrDefault()?.IsMakerCheckerEnable ?? false;
+            // Extracts user ID from current user context
+            userId = userContext?.GetUserId() ?? 0;
+            // Gets controller and action names from current user context
+            var controller = userContext?.GetControllerName();
+            var action = userContext?.GetActionName();
             // Determines if current user is a checker
             isChecker = controller == "MakerChecker" && action == "StatusUpdate";
         }
@@ -83,7 +79,29 @@ namespace EligibilityPlatform.Infrastructure.Repository
         /// <param name="id">The ID of the entity to retrieve.</param>
         /// <returns>The entity with the specified ID, or null if not found.</returns>
         public T GetById(int id) => _entity.Find(id)!;
+        /// <summary>
+        /// Returns all entities for the given tenant. 
+        /// Only use if <typeparamref name="T"/> implements <see cref="ITenantEntity"/>.
+        /// </summary>
+        /// <param name="tenantId">Tenant ID to filter by.</param>
+        /// <param name="asNoTracking">If true, disables EF tracking for performance.</param>
+        /// <returns>Queryable of entities filtered by tenant.</returns>
+        /// <exception cref="InvalidOperationException">Thrown if <typeparamref name="T"/> does not implement <see cref="ITenantEntity"/>.</exception>
 
+        public IQueryable<T> GetAllByTenantId(int tenantId, bool asNoTracking = false)
+        {
+            if (!typeof(ITenantEntity).IsAssignableFrom(typeof(T)))
+                throw new InvalidOperationException($"Entity {typeof(T).Name} does not implement ITenantEntity.");
+
+            IQueryable<T> query = _entity;
+
+            if (asNoTracking)
+                query = query.AsNoTracking();
+
+            query = query.Where(x => ((ITenantEntity)x).TenantId == tenantId);
+
+            return query;
+        }
         /// <summary>
         /// Retrieves multiple entities by their IDs.
         /// </summary>
@@ -106,6 +124,7 @@ namespace EligibilityPlatform.Infrastructure.Repository
             // Returns entities matching the specified IDs
             return [.. _entity.Where(e => ids.Contains(EF.Property<int>(e, keyName)))];
         }
+
 
         /// <summary>
         /// Adds a new entity to the repository. Uses maker-checker pattern if enabled.
@@ -286,23 +305,6 @@ namespace EligibilityPlatform.Infrastructure.Repository
             // Maker-checker is used if enabled, entity is not excluded, and user is not a checker
             isMakerCheckerEnable && entityName != nameof(EvaluationHistory) && entityName != nameof(User) && entityName != nameof(IntegrationApiEvaluation) && entityName != nameof(MakerChecker) && entityName != nameof(Setting) && entityName != nameof(HistoryPc) && !isChecker;
 
-        /// <summary>
-        /// Gets the current controller name from the HTTP context.
-        /// </summary>
-        /// <param name="httpContext">The HTTP context accessor.</param>
-        /// <returns>The controller name, or null if not available.</returns>
-        public string? GetControllerName(IHttpContextAccessor httpContext) =>
-            // Extracts controller name from route data
-            httpContext.HttpContext?.GetRouteData()?.Values["controller"]?.ToString();
-
-        /// <summary>
-        /// Gets the current action name from the HTTP context.
-        /// </summary>
-        /// <param name="httpContext">The HTTP context accessor.</param>
-        /// <returns>The action name, or null if not available.</returns>
-        public string? GetActionName(IHttpContextAccessor httpContext) =>
-            // Extracts action name from route data
-            httpContext.HttpContext?.GetRouteData()?.Values["action"]?.ToString();
     }
     public class MakerCheckerException(string message) : Exception(message)
     {

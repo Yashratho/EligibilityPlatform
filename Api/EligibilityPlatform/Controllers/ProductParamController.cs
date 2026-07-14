@@ -1,8 +1,10 @@
-﻿using EligibilityPlatform.Application.Services.Inteface;
-using EligibilityPlatform.Domain.Models;
+﻿using MEligibilityPlatform.Application.Constants;
+using MEligibilityPlatform.Application.Services.Interface;
+using MEligibilityPlatform.Domain.Models;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
-namespace EligibilityPlatform.Controllers
+namespace MEligibilityPlatform.Controllers
 {
     /// <summary>
     /// API controller for managing product parameter operations.
@@ -25,11 +27,12 @@ namespace EligibilityPlatform.Controllers
         /// Retrieves all product parameters for the current entity.
         /// </summary>
         /// <returns>An <see cref="IActionResult"/> containing the list of product parameters.</returns>
+        [Authorize(Policy = Permissions.Product.View)]
         [HttpGet("getall")]
         public async Task<IActionResult> Get()
         {
             // Retrieves all product parameters for the current entity
-            return Ok(new ResponseModel { IsSuccess = true, Data = await _productParamservice.GetAll(User.GetEntityId()), Message = GlobalcConstants.Success });
+            return Ok(new ResponseModel { IsSuccess = true, Data = await _productParamservice.GetAll(User.GetTenantId()), Message = GlobalcConstants.Success });
         }
 
         /// <summary>
@@ -37,13 +40,14 @@ namespace EligibilityPlatform.Controllers
         /// </summary>
         /// <param name="product">The product parameter model to add.</param>
         /// <returns>An <see cref="IActionResult"/> indicating the result of the operation.</returns>
+        [Authorize(Policy = Permissions.ProductParam.Create)]
         [HttpPost]
         public async Task<IActionResult> Post(ProductParamAddUpdateModel product)
         {
             // Sets the entity ID from the current user context
-            product.EntityId = User.GetEntityId();
+            product.TenantId = User.GetTenantId();
             // Gets the username from the current user identity
-            string? UserName = User.Identity?.Name;
+            string? UserName = User.GetUserName();
             // Sets the created by field with the current username
             product.CreatedBy = UserName;
             // Sets the updated by field with the current username
@@ -66,11 +70,12 @@ namespace EligibilityPlatform.Controllers
         /// <param name="productId">The product ID.</param>
         /// <param name="parameterId">The parameter ID.</param>
         /// <returns>An <see cref="IActionResult"/> containing the product parameter if found; otherwise, not found.</returns>
+        [Authorize(Policy = Permissions.ProductParam.Create)]
         [HttpGet("getbyid")]
         public IActionResult Get(int productId, int parameterId)
         {
             // Retrieves product parameter by product ID and parameter ID for the current entity
-            var result = _productParamservice.GetById(productId, parameterId, User.GetEntityId());
+            var result = _productParamservice.GetById(productId, parameterId, User.GetTenantId());
             // Checks if the product parameter was found
             if (result != null)
             {
@@ -89,11 +94,12 @@ namespace EligibilityPlatform.Controllers
         /// </summary>
         /// <param name="productId">The product ID.</param>
         /// <returns>An <see cref="IActionResult"/> containing the product parameter if found; otherwise, not found.</returns>
+        [Authorize(Policy = Permissions.ProductParam.View)]
         [HttpGet("getbyproductid")]
         public IActionResult Get(int productId)
         {
             // Retrieves product parameters by product ID for the current entity
-            var result = _productParamservice.GetByProductId(productId, User.GetEntityId());
+            var result = _productParamservice.GetByProductId(productId, User.GetTenantId());
             // Checks if any product parameters were found
             if (result != null)
             {
@@ -112,13 +118,14 @@ namespace EligibilityPlatform.Controllers
         /// </summary>
         /// <param name="product">The product parameter model to update.</param>
         /// <returns>An <see cref="IActionResult"/> indicating the result of the operation.</returns>
+        [Authorize(Policy = Permissions.ProductParam.Edit)]
         [HttpPut]
         public async Task<IActionResult> Put(ProductParamAddUpdateModel product)
         {
             // Sets the entity ID from the current user context
-            product.EntityId = User.GetEntityId();
+            product.TenantId = User.GetTenantId();
             // Gets the username from the current user identity
-            string? UserName = User.Identity?.Name;
+            string? UserName = User.GetUserName();
             // Sets the created by field with the current username
             product.CreatedBy = UserName;
             // Sets the updated by field with the current username
@@ -141,11 +148,12 @@ namespace EligibilityPlatform.Controllers
         /// <param name="productId">The product ID.</param>
         /// <param name="parameterId">The parameter ID.</param>
         /// <returns>An <see cref="IActionResult"/> indicating the result of the operation.</returns>
+        [Authorize(Policy = Permissions.ProductParam.Delete)]
         [HttpDelete]
         public async Task<IActionResult> Delete(int productId, int parameterId)
         {
             // Deletes the product parameter by product ID and parameter ID
-            await _productParamservice.Delete(productId, parameterId, User.GetEntityId());
+            await _productParamservice.Delete(productId, parameterId, User.GetTenantId());
             // Returns success response after deletion
             return Ok(new ResponseModel { IsSuccess = true, Message = GlobalcConstants.Deleted });
         }
@@ -156,13 +164,14 @@ namespace EligibilityPlatform.Controllers
         /// <param name="productIds">The list of product IDs.</param>
         /// <param name="parameterIds">The list of parameter IDs.</param>
         /// <returns>An <see cref="IActionResult"/> indicating the result of the operation.</returns>
+        [Authorize(Policy = Permissions.ProductParam.Delete)]
         [HttpDelete("multipledelete")]
         public async Task<IActionResult> MultipleDelete([FromQuery] List<int> productIds, [FromQuery] List<int> parameterIds)
         {
             //TODO:add required validations
 
             // Deletes multiple product parameters by their IDs
-            await _productParamservice.MultipleDelete(productIds, parameterIds, User.GetEntityId());
+            await _productParamservice.MultipleDelete(productIds, parameterIds, User.GetTenantId());
             // Returns success response after deletion
             return Ok(new ResponseModel { IsSuccess = true, Message = GlobalcConstants.Deleted });
         }
@@ -172,13 +181,18 @@ namespace EligibilityPlatform.Controllers
         /// </summary>
         /// <param name="selectedProductIds">The list of selected product IDs to export.</param>
         /// <returns>An <see cref="IActionResult"/> containing the exported file.</returns>
+        [Authorize(Policy = Permissions.ProductParam.Export)]
         [HttpPost("export")]
-        public async Task<IActionResult> ExportDetails([FromBody] List<int> selectedProductIds)
+        public async Task<IActionResult> ExportDetails([FromBody] ExportRequestModel request)
         {
-            // Exports product parameters to an Excel stream
-            var stream = await _productParamservice.ExportDetails(selectedProductIds, User.GetEntityId());
+            // Exports product parameters to a stream based on standardized logic
+            var stream = await _productParamservice.ExportDetails(User.GetTenantId(), request);
+
+            if (stream == null || stream.Length == 0)
+                return Ok(new ResponseModel { IsSuccess = false, Message = GlobalcConstants.NoRecordsToExport });
+
             // Returns the Excel file as a downloadable response
-            return File(stream, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Product.xlsx");
+            return File(stream, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "product_parameters.xlsx");
         }
 
         /// <summary>
@@ -189,7 +203,7 @@ namespace EligibilityPlatform.Controllers
         public async Task<IActionResult> DownloadTemplate()
         {
             // Downloads the Excel template for product parameter import
-            byte[] excelBytes = await _productParamservice.DownloadTemplate(User.GetEntityId());
+            byte[] excelBytes = await _productParamservice.DownloadTemplate(User.GetTenantId());
             // Returns the Excel template as a downloadable response
             return File(excelBytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Template.xlsx");
         }
@@ -200,9 +214,11 @@ namespace EligibilityPlatform.Controllers
         /// <param name="file">The file to import.</param>
         /// <param name="createdBy">The creator of the import.</param>
         /// <returns>An <see cref="IActionResult"/> indicating the result of the import operation.</returns>
+        [Authorize(Policy = Permissions.ProductParam.Import)]
         [HttpPost("import")]
-        public async Task<IActionResult> ImportDetails(IFormFile file, string createdBy)
+        public async Task<IActionResult> ImportDetails(IFormFile file)
         {
+            var createdBy = User.GetUserName() ?? "";
             // Validates that a file was uploaded
             if (file == null || file.Length == 0)
                 // Returns bad request if no file is uploaded
@@ -211,7 +227,7 @@ namespace EligibilityPlatform.Controllers
             try
             {
                 // Imports product parameters from the uploaded file
-                string resultMessage = await _productParamservice.ImportDetails(file.OpenReadStream(), createdBy, User.GetEntityId());
+                string resultMessage = await _productParamservice.ImportDetails(file.OpenReadStream(), createdBy, User.GetTenantId());
                 // Returns success response with import result message
                 return Ok(new ResponseModel { IsSuccess = true, Message = resultMessage });
             }

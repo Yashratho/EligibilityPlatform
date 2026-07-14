@@ -1,10 +1,11 @@
-﻿using EligibilityPlatform.Application.Attributes;
-using EligibilityPlatform.Application.Services;
-using EligibilityPlatform.Application.Services.Inteface;
-using EligibilityPlatform.Domain.Models;
+﻿using MEligibilityPlatform.Application.Constants;
+using MEligibilityPlatform.Application.Services;
+using MEligibilityPlatform.Application.Services.Interface;
+using MEligibilityPlatform.Domain.Models;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
-namespace EligibilityPlatform.Controllers
+namespace MEligibilityPlatform.Controllers
 {
     /// <summary>
     /// API controller for managing product cap amount operations.
@@ -25,11 +26,13 @@ namespace EligibilityPlatform.Controllers
         /// <param name="model">The <see cref="ProductCapAmountAddModel"/> to add.</param>
         /// <returns>An <see cref="IActionResult"/> indicating the result of the operation.</returns>
         /// 
-        [RequireRole("Add Max Amount")]
+        [Authorize(Policy = Permissions.ProductCapAmount.Create)]
 
         [HttpPost]
         public async Task<IActionResult> Post(ProductCapAmountAddModel model)
         {
+            var tenantId = User.GetTenantId();
+            model.TenantId = tenantId;
             // Adds a new product cap amount record
             await _productCapAmountService.Add(model);
             // Returns success response for created operation
@@ -41,13 +44,14 @@ namespace EligibilityPlatform.Controllers
         /// </summary>
         /// <returns>An <see cref="IActionResult"/> containing a list of product cap amount records.</returns>
         /// 
-        [RequireRole("View Max Amount")]
+        [Authorize(Policy = Permissions.ProductCapAmount.View)]
 
         [HttpGet("getall")]
         public IActionResult GetAll()
         {
+            var tenantId = User.GetTenantId();
             // Retrieves all product cap amount records
-            var result = _productCapAmountService.GetAll();
+            var result = _productCapAmountService.GetAll(tenantId);
             // Returns success response with the retrieved data
             return Ok(new ResponseModel { IsSuccess = true, Data = result });
         }
@@ -58,11 +62,13 @@ namespace EligibilityPlatform.Controllers
         /// <param name="model">The <see cref="ProductCapAmountUpdateModel"/> to update.</param>
         /// <returns>An <see cref="IActionResult"/> indicating the result of the operation.</returns>
         /// 
-        [RequireRole("Edit Max Amount")]
+        [Authorize(Policy = Permissions.ProductCapAmount.Edit)]
 
         [HttpPut]
         public async Task<IActionResult> Update(ProductCapAmountUpdateModel model)
         {
+            var tenantId = User.GetTenantId();
+            model.TenantId = tenantId;
             // Updates an existing product cap amount record
             await _productCapAmountService.Update(model);
             // Returns success response for updated operation
@@ -75,7 +81,7 @@ namespace EligibilityPlatform.Controllers
         /// <param name="id">The unique identifier of the product cap amount record to delete.</param>
         /// <returns>An <see cref="IActionResult"/> indicating the result of the operation.</returns>
         /// 
-        [RequireRole("Delete Max Amount")]
+        [Authorize(Policy = Permissions.ProductCapAmount.Delete)]
 
         [HttpDelete("{id}")]
         public async Task<IActionResult> Delete(int id)
@@ -92,7 +98,7 @@ namespace EligibilityPlatform.Controllers
         /// <param name="id">The product ID.</param>
         /// <returns>An <see cref="IActionResult"/> containing the product cap amount record if found; otherwise, not found.</returns>
         /// 
-        [RequireRole("View Max Amount")]
+        [Authorize(Policy = Permissions.ProductCapAmount.View)]
 
         [HttpGet("getbyproductid/{id}")]
         public async Task<IActionResult> GetByProductId(int id)

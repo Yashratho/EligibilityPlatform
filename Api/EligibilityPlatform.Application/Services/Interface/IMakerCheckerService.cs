@@ -1,6 +1,6 @@
-﻿using EligibilityPlatform.Domain.Models;
+﻿using MEligibilityPlatform.Domain.Models;
 
-namespace EligibilityPlatform.Application.Services.Inteface
+namespace MEligibilityPlatform.Application.Services.Interface
 {
     /// <summary>
     /// Service interface for maker-checker management operations.
@@ -12,7 +12,7 @@ namespace EligibilityPlatform.Application.Services.Inteface
         /// Retrieves all maker-checker records.
         /// </summary>
         /// <returns>A list of <see cref="MakerCheckerModel"/> objects containing all maker-checker records.</returns>
-        List<MakerCheckerModel> GetAll();
+        List<MakerCheckerModel> GetAll(int tenantId);
 
         /// <summary>
         /// Retrieves a specific maker-checker record by its identifier.
@@ -31,10 +31,10 @@ namespace EligibilityPlatform.Application.Services.Inteface
         /// <summary>
         /// Updates an existing maker-checker record for a specific entity.
         /// </summary>
-        /// <param name="entityId">The unique identifier of the entity associated with the maker-checker record.</param>
+        /// <param name="tenantId">The unique identifier of the entity associated with the maker-checker record.</param>
         /// <param name="model">The <see cref="MakerCheckerModel"/> containing the updated maker-checker details.</param>
         /// <returns>A task representing the asynchronous operation.</returns>
-        Task Update(int entityId, MakerCheckerModel model);
+        Task Update(int tenantId, MakerCheckerModel model);
 
         /// <summary>
         /// Removes a maker-checker record by its identifier.

@@ -1,11 +1,11 @@
 ﻿using System.Net;
-using EligibilityPlatform.Application.Attributes;
-using EligibilityPlatform.Application.Services.Inteface;
-using EligibilityPlatform.Domain.Models;
+using MEligibilityPlatform.Application.Constants;
+using MEligibilityPlatform.Application.Services.Interface;
+using MEligibilityPlatform.Domain.Models;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
-namespace EligibilityPlatform.Controllers
+namespace MEligibilityPlatform.Controllers
 {/// <summary>
  /// API controller for managing parameter operations.
  /// </summary>
@@ -21,17 +21,16 @@ namespace EligibilityPlatform.Controllers
         private readonly IParameterService _parameterService = parameterService;
 
         /// <summary>
-        /// Retrieves all parameter records for the current entity.
+        /// Retrieves all list item records
         /// </summary>
-        /// <returns>An <see cref="IActionResult"/> containing a list of <see cref="ParameterListModel"/> objects.</returns>
         /// 
-        [RequireRole("View Parameters Screen")]
-
+        [Authorize(Policy = Permissions.Parameter.View)]
         [HttpGet("getall")]
-        public IActionResult Get()
+        public async Task<IActionResult> Get()
         {
+            var tenantId = User.GetTenantId();
             // Retrieves all parameter records for the current entity
-            List<ParameterListModel> result = _parameterService.GetAll(User.GetEntityId());
+            List<ParameterListModel> result = await _parameterService.GetAll(tenantId);
             // Returns success response with the retrieved data
             return Ok(new ResponseModel { IsSuccess = true, Data = result, Message = GlobalcConstants.Success });
         }
@@ -57,13 +56,13 @@ namespace EligibilityPlatform.Controllers
         /// </summary>
         /// <param name="id">The unique identifier of the parameter record.</param>
         /// <returns>An <see cref="IActionResult"/> containing the <see cref="ParameterListModel"/> if found; otherwise, not found.</returns>
-        [RequireRole("View Parameters Screen")]
+        [Authorize(Policy = Permissions.Parameter.View)]
 
         [HttpGet("{id}")]
         public IActionResult Get(int id)
         {
             // Retrieves a parameter record by ID for the current entity
-            var result = _parameterService.GetById(User.GetEntityId(), id);
+            var result = _parameterService.GetById(User.GetTenantId(), id);
             // Checks if the record was found
             if (result != null)
             {
@@ -83,16 +82,16 @@ namespace EligibilityPlatform.Controllers
         /// <param name="parameter">The parameter model to add.</param>
         /// <returns>An <see cref="IActionResult"/> indicating the result of the operation.</returns>
         /// 
-        [RequireRole("Add new Parameter")]
+        [Authorize(Policy = Permissions.Parameter.Create)]
 
         [HttpPost]
         public async Task<IActionResult> Post(ParameterAddUpdateModel parameter)
         {
             // Sets user information and entity ID from the current user
-            string? UserName = User.Identity?.Name;
+            string? UserName = User.GetUserName();
             parameter.CreatedBy = UserName;
             parameter.UpdatedBy = UserName;
-            parameter.EntityId = User.GetEntityId();
+            parameter.TenantId = User.GetTenantId();
             // Validates the model state
             if (!ModelState.IsValid)
             {
@@ -111,15 +110,15 @@ namespace EligibilityPlatform.Controllers
         /// <param name="parameter">The parameter model to update.</param>
         /// <returns>An <see cref="IActionResult"/> indicating the result of the operation.</returns>
         /// 
-        [RequireRole("Edit Parameter")]
+        [Authorize(Policy = Permissions.Parameter.Edit)]
 
         [HttpPut]
         public async Task<IActionResult> Put(ParameterAddUpdateModel parameter)
         {
             // Sets user information and entity ID from the current user
-            string? UserName = User.Identity?.Name;
+            string? UserName = User.GetUserName();
             parameter.UpdatedBy = UserName;
-            parameter.EntityId = User.GetEntityId();
+            parameter.TenantId = User.GetTenantId();
             // Validates the model state
             if (!ModelState.IsValid)
             {
@@ -142,7 +141,7 @@ namespace EligibilityPlatform.Controllers
         //{
         //    try
         //    {
-        //        await _parameterService.Delete(User.GetEntityId(), id);
+        //        await _parameterService.Delete(User.GetTenantId(), id);
         //        return Ok(new ResponseModel { IsSuccess = true, Message = GlobalcConstants.Deleted });
         //    }
         //    catch (InvalidOperationException ex)
@@ -160,29 +159,25 @@ namespace EligibilityPlatform.Controllers
         //    }
         //}
 
-        [RequireRole("Delete Parameter")]
+        [Authorize(Policy = Permissions.Parameter.Delete)]
 
         [HttpDelete]
         public async Task<IActionResult> Delete(int id)
         {
-            await _parameterService.Delete(User.GetEntityId(), id);
+            await _parameterService.Delete(User.GetTenantId(), id);
             return Ok(new ResponseModel { IsSuccess = true, Message = GlobalcConstants.Deleted });
         }
 
-        /// <summary>
-        /// Exports selected parameters for the current entity.
-        /// </summary>
-        /// <param name="Identifier">The identifier for export context.</param>
-        /// <param name="selectedParameterIds">The list of selected parameter IDs to export.</param>
-        /// <returns>An <see cref="IActionResult"/> containing the exported file.</returns>
-        /// 
-        [RequireRole("Export Parameters")]
-
+        [Authorize(Policy = Permissions.Parameter.Export)]
         [HttpPost("export")]
-        public async Task<IActionResult> ExportParameter(int Identifier, [FromBody] List<int> selectedParameterIds)
+        public async Task<IActionResult> ExportParameter(int Identifier, [FromBody] ExportRequestModel request)
         {
-            // Exports selected parameters to a stream
-            var stream = await _parameterService.ExportParameter(User.GetEntityId(), Identifier, selectedParameterIds);
+            // Exports parameters to a stream based on standardized logic
+            var stream = await _parameterService.ExportParameter(User.GetTenantId(), Identifier, request);
+
+            if (stream == null || stream.Length == 0)
+                return Ok(new ResponseModel { IsSuccess = false, Message = GlobalcConstants.NoRecordsToExport });
+
             // Returns the exported file as a downloadable Excel file
             return File(stream, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Parameter.xlsx");
         }
@@ -194,18 +189,19 @@ namespace EligibilityPlatform.Controllers
         /// <param name="createdBy">The creator of the import.</param>
         /// <returns>An <see cref="IActionResult"/> indicating the result of the import operation.</returns>
         /// 
-        [RequireRole("Import Parameters")]
+        [Authorize(Policy = Permissions.Parameter.Import)]
 
         [HttpPost("importcustomer")]
-        public async Task<IActionResult> ImportParameterCustomer(IFormFile file, string createdBy)
+        public async Task<IActionResult> ImportParameterCustomer(IFormFile file)
         {
+            var createdBy = User.GetUserName() ?? "";
             // Validates if file is provided and not empty
             if (file == null || file.Length == 0)
                 return BadRequest(new ResponseModel { IsSuccess = false, Message = "No file uploaded." });
             try
             {
                 // Imports customer parameters from the provided file
-                string resultMessage = await _parameterService.ImportEntities(User.GetEntityId(), file.OpenReadStream(), 1, createdBy);
+                string resultMessage = await _parameterService.ImportEntities(User.GetTenantId(), file.OpenReadStream(), 1, createdBy);
                 // Returns success response with import result message
                 return Ok(new ResponseModel { IsSuccess = true, Message = resultMessage });
             }
@@ -223,19 +219,19 @@ namespace EligibilityPlatform.Controllers
         /// <param name="createdBy">The creator of the import.</param>
         /// <returns>An <see cref="IActionResult"/> indicating the result of the import operation.</returns>
         /// 
-        [RequireRole("Import Parameters")]
+        [Authorize(Policy = Permissions.Parameter.Import)]
 
         [HttpPost("importproduct")]
         public async Task<IActionResult> ImportParameterProduct(IFormFile file)
         {
-            var userName = User.Identity!.Name;
+            var userName = User.GetUserName();
             // Validates if file is provided and not empty
             if (file == null || file.Length == 0)
                 return BadRequest(new ResponseModel { IsSuccess = false, Message = "No file uploaded." });
             try
             {
                 // Imports product parameters from the provided file
-                string resultMessage = await _parameterService.ImportEntities(User.GetEntityId(), file.OpenReadStream(), 2, userName ?? "");
+                string resultMessage = await _parameterService.ImportEntities(User.GetTenantId(), file.OpenReadStream(), 2, userName ?? "");
                 // Returns success response with import result message
                 return Ok(new ResponseModel { IsSuccess = true, Message = resultMessage });
             }
@@ -252,7 +248,7 @@ namespace EligibilityPlatform.Controllers
         /// <param name="ids">The list of unique identifiers of the parameter records to delete.</param>
         /// <returns>An <see cref="IActionResult"/> indicating the result of the operation.</returns>
         /// 
-        [RequireRole("Delete Parameter")]
+        [Authorize(Policy = Permissions.Parameter.Delete)]
 
         [HttpDelete("multipledelete")]
         public async Task<IActionResult> DeleteMultiple([FromBody] List<int> ids)
@@ -264,7 +260,7 @@ namespace EligibilityPlatform.Controllers
                 return BadRequest(new ResponseModel { IsSuccess = false, Message = "No IDs provided." });
             }
             // Deletes multiple parameter records
-            await _parameterService.RemoveMultiple(User.GetEntityId(), ids);
+            await _parameterService.RemoveMultiple(User.GetTenantId(), ids);
             // Returns success response for deleted operation
             return Ok(new ResponseModel { IsSuccess = true, Message = GlobalcConstants.Deleted });
         }
@@ -275,12 +271,12 @@ namespace EligibilityPlatform.Controllers
         /// <param name="productId">The product ID.</param>
         /// <returns>An <see cref="IActionResult"/> containing the parameters if found; otherwise, not found.</returns>
         /// 
-        [RequireRole("View Parameters Screen")]
+        [Authorize(Policy = Permissions.Parameter.View)]
         [HttpGet("getparametersbyproductid")]
         public IActionResult GetParametrsByProductId(int productId)
         {
             // Retrieves parameters by product ID for the current entity
-            var result = _parameterService.GetParameterByProducts(User.GetEntityId(), productId);
+            var result = _parameterService.GetParameterByProducts(User.GetTenantId(), productId);
             // Checks if parameters were found
             if (result == null)
             {
@@ -299,9 +295,22 @@ namespace EligibilityPlatform.Controllers
         public async Task<IActionResult> DownloadTemplate()
         {
             // Retrieves the import template as byte array
-            var excelBytes = await _parameterService.DownloadTemplate();
+            var excelBytes = await _parameterService.DownloadTemplate(User.GetTenantId());
+            // Returns the template file as a downloadable Excel file
             // Returns the template file as a downloadable Excel file
             return File(excelBytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Parameter-Template.xlsx");
+        }
+
+        /// <summary>
+        /// Retrieves all system parameters.
+        /// </summary>
+        /// <returns>An <see cref="IActionResult"/> containing a list of <see cref="SourceParameterDto"/> objects.</returns>
+        [Authorize(Policy = Permissions.Parameter.View)]
+        [HttpGet("system-parameters")]
+        public async Task<IActionResult> GetSystemParameters()
+        {
+            var result = await _parameterService.GetSystemParameters();
+            return Ok(new ResponseModel { IsSuccess = true, Data = result, Message = GlobalcConstants.Success });
         }
 
         /// <summary>
@@ -311,13 +320,13 @@ namespace EligibilityPlatform.Controllers
         /// <param name="parameterValue">The parameter value to check.</param>
         /// <returns>An <see cref="IActionResult"/> containing the computed value if found; otherwise, not found.</returns>
         /// 
-        [RequireRole("CheckParameterComputedValue")]
+        [Authorize(Policy = Permissions.Parameter.CheckComputedValue)]
 
         [HttpGet("check-parameter-computed-value/{parameterId}/{parameterValue}")]
         public async Task<IActionResult> CheckParameterComputedValue(int parameterId, string parameterValue)
         {
             // Checks the computed value of a parameter
-            var result = await _parameterService.CheckParameterComputedValue(User.GetEntityId(), parameterId, parameterValue);
+            var result = await _parameterService.CheckParameterComputedValue(User.GetTenantId(), parameterId, parameterValue);
             // Checks if the computed value was found
             if (result != null)
             {

@@ -1,17 +1,18 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Text;
 using System.Text.RegularExpressions;
-using AutoMapper;
-using EligibilityPlatform.Application.Services.Inteface;
-using EligibilityPlatform.Application.UnitOfWork;
-using EligibilityPlatform.Domain.Entities;
-using EligibilityPlatform.Domain.Models;
+using MapsterMapper;
+using MEligibilityPlatform.Application.Services.Interface;
+using MEligibilityPlatform.Application.UnitOfWork;
+using MEligibilityPlatform.Domain.Entities;
+using MEligibilityPlatform.Domain.Models;
 using Microsoft.EntityFrameworkCore;
 using OfficeOpenXml;
 using OfficeOpenXml.Style;
+using MEligibilityPlatform.Application.Constants;
 
-namespace EligibilityPlatform.Application.Services
+namespace MEligibilityPlatform.Application.Services
 {
     /// <summary>
     /// Service class for handling bulk import operations from Excel files.
@@ -33,7 +34,7 @@ namespace EligibilityPlatform.Application.Services
     /// <param name="ecardService">The ecard service.</param>
     /// <param name="productService">The product service.</param>
     /// <param name="categoryService">The category service.</param>
-    public partial class BulkImportService(IUnitOfWork uow, IMapper mapper, ICountryService countryService, ICityService cityService, IEntityService entityService, IEruleService eruleService, IParameterService parameterService, IConditionService conditionService, IFactorService factorService, IManagedListService managedListService, IDataTypeService dataTypeService, IEcardService ecardService, IProductService productService, ICategoryService categoryService) : IBulkImportService
+    public partial class BulkImportService(IUnitOfWork uow, IMapper mapper, ICountryService countryService, ICityService cityService/*, IEntityService entityService*/, IEruleService eruleService, IParameterService parameterService, IConditionService conditionService, IFactorService factorService, IManagedListService managedListService, IDataTypeService dataTypeService, IEcardService ecardService, IProductService productService, ICategoryService categoryService) : IBulkImportService
     {
         /// <summary>
         /// The unit of work instance for database operations.
@@ -58,7 +59,7 @@ namespace EligibilityPlatform.Application.Services
         /// <summary>
         /// The entity service instance for entity-related operations.
         /// </summary>
-        private readonly IEntityService _entityService = entityService;
+        //private readonly IEntityService _entityService = entityService;
 
         /// <summary>
         /// The erule service instance for eligibility rule operations.
@@ -108,17 +109,17 @@ namespace EligibilityPlatform.Application.Services
         /// <summary>
         /// Counter for successfully imported records.
         /// </summary>
-        public int successCount = 0;
+        private int _successCount = 0;
 
         /// <summary>
         /// Counter for failed import records.
         /// </summary>
-        public int failureCount = 0;
+        private int _failureCount = 0;
 
         /// <summary>
         /// Counter for total records processed.
         /// </summary>
-        public int totalRecords = 0;
+        private int _totalRecords = 0;
 
         /// <summary>
         /// Symbol indicating required fields in import templates.
@@ -132,100 +133,44 @@ namespace EligibilityPlatform.Application.Services
         /// <param name="fileName">The name of the uploaded file.</param>
         /// <param name="createdBy">The user who initiated the import.</param>
         /// <returns>A summary of the import results as a string.</returns>
-        public async Task<string> BulkImport(Stream fileStream, string fileName, string createdBy, int entityId)
+        public async Task<string> BulkImport(Stream fileStream, string fileName, string createdBy, int tenantId)
         {
             // Sets the EPPlus license context to non-commercial
             ExcelPackage.LicenseContext = LicenseContext.NonCommercial;
             // Creates a new Excel package from the file stream
             using var package = new ExcelPackage(fileStream);
             // Creates a new import document record
-            var importDocument = new ImportDocument
-            {
-                // Sets the document name to the uploaded file name
-                Name = fileName,
-                // Sets the import start time to current UTC time
-                ImportTime = DateTime.UtcNow,
-                // Sets the import end time to current UTC time (will be updated later)
-                EndTime = DateTime.UtcNow,
-                // Marks the import as not completed initially
-                Completed = false,
-                // Initializes total records count to 0
-                TotalRecords = 0,
-                // Initializes success count to 0
-                SuccessCount = 0,
-                // Initializes failure count to 0
-                FailureCount = 0,
-                // Stores the file data as byte array
-                FileData = package.GetAsByteArray()
-            };
+            var importDocument = CreateImportDocument(fileName, package);
 
             // Adds the import document to the repository
             // Resets the counters for the new import
-            successCount = 0; failureCount = 0; totalRecords = 0;
+            _successCount = 0; _failureCount = 0; _totalRecords = 0;
 
             // List to store results from each worksheet
-            var results = new List<string>();
-            // Iterates through each worksheet in the Excel package
+            List<string> results = [];
+            var sheetHandlers = GetBulkImportSheetHandlers(createdBy, tenantId);
             foreach (var worksheet in package.Workbook.Worksheets)
             {
-                // Normalizes the sheet name by trimming and converting to lowercase
-                string sheetName = worksheet.Name.Trim().ToLower();
-
-                // Processes each sheet based on its name
-                switch (sheetName)
+                var sheetName = NormalizeSheetName(worksheet.Name);
+                if (!sheetHandlers.TryGetValue(sheetName, out var handler))
                 {
-                    case "entities":
-                        results.Add(await ImportEntities(worksheet, createdBy));
-                        break;
-                    case "lists":
-                        results.Add(await ImportList(worksheet, createdBy, entityId));
-                        break;
-                    case "listitem":
-                        results.Add(await ImportListIteams(worksheet, createdBy));
-                        break;
-                    //case "customer-parameter":
-                    //    results.Add(await ImportParameterCustomer( worksheet, 1, createdBy));
-                    //    break;
-                    case "parameter":
-                        results.Add(await ImportParameterProduct(worksheet, 2, createdBy, entityId));
-                        break;
-                    case "factors":
-                        results.Add(await ImportFactor(worksheet, createdBy, entityId));
-                        break;
-                    case "category":
-                        results.Add(await ImportCategory(worksheet, createdBy));
-                        break;
-                    case "stream":
-                        results.Add(await ImportInfo(worksheet, createdBy));
-                        break;
-                    case "details":
-                        results.Add(await ImportDetails(worksheet, createdBy));
-                        break;
-                    case "erules":
-                        results.Add(await ImportEruleMaster(worksheet, createdBy, entityId));
-                        break;
-                    case "ecards":
-                        results.Add(await ImportECard(worksheet, entityId, createdBy));
-                        break;
-                    case "streamcards":
-                        results.Add(await ImportPCard(worksheet, entityId, createdBy));
-                        break;
-                    default:
-                        results.Add($"Skipped unrecognized sheet: {sheetName}");
-                        break;
+                    results.Add($"Skipped unrecognized sheet: {worksheet.Name}");
+                    continue;
                 }
+
+                results.Add(await handler(worksheet));
             }
 
             // Update import record after processing
 
             importDocument.Completed = true;
 
-            importDocument.TotalRecords = totalRecords;
-            importDocument.SuccessCount = successCount;
-            importDocument.FailureCount = failureCount;
+            importDocument.TotalRecords = _totalRecords;
+            importDocument.SuccessCount = _successCount;
+            importDocument.FailureCount = _failureCount;
             importDocument.EndTime = DateTime.UtcNow;
             importDocument.CreatedBy = createdBy;
-            if (totalRecords > 0)
+            if (_totalRecords > 0)
             {
                 importDocument = await _uow.ImportDocumentHistoryRepository.AddAsync(importDocument);
 
@@ -247,11 +192,11 @@ namespace EligibilityPlatform.Application.Services
             int failedRecordsCount = rowCount - insertedRecordsCount;
 
             // Accumulates total records processed
-            totalRecords += rowCount;
+            _totalRecords += rowCount;
             // Accumulates successful records
-            successCount += insertedRecordsCount;
+            _successCount += insertedRecordsCount;
             // Accumulates failed records
-            failureCount += failedRecordsCount;
+            _failureCount += failedRecordsCount;
         }
 
         /// <summary>
@@ -264,171 +209,208 @@ namespace EligibilityPlatform.Application.Services
             return _uow.ImportDocumentHistoryRepository.GetAllImportHistory();
         }
 
+        private static ImportDocument CreateImportDocument(string fileName, ExcelPackage package)
+        {
+            return new ImportDocument
+            {
+                Name = fileName,
+                ImportTime = DateTime.UtcNow,
+                EndTime = DateTime.UtcNow,
+                Completed = false,
+                TotalRecords = 0,
+                SuccessCount = 0,
+                FailureCount = 0,
+                FileData = package.GetAsByteArray()
+            };
+        }
+
+        private static string NormalizeSheetName(string name) =>
+            name.Trim().ToLowerInvariant();
+
+        private Dictionary<string, Func<ExcelWorksheet, Task<string>>> GetBulkImportSheetHandlers(
+            string createdBy,
+            int tenantId)
+        {
+            return new Dictionary<string, Func<ExcelWorksheet, Task<string>>>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["lists"] = sheet => ImportList(sheet, createdBy, tenantId),
+                ["listitem"] = sheet => ImportListIteams(sheet, createdBy, tenantId),
+                ["parameter"] = sheet => ImportParameterProduct(sheet, createdBy, tenantId),
+                ["factors"] = sheet => ImportFactor(sheet, createdBy, tenantId),
+                ["category"] = sheet => ImportCategory(sheet, createdBy, tenantId),
+                ["product"] = sheet => ImportInfo(sheet, createdBy, tenantId),
+                ["details"] = sheet => ImportDetails(sheet, createdBy, tenantId),
+                ["erules"] = sheet => ImportEruleMaster(sheet, createdBy, tenantId),
+                ["ecards"] = sheet => ImportECard(sheet, createdBy, tenantId),
+                ["productcards"] = sheet => ImportPCard(sheet, createdBy, tenantId),
+            };
+        }
+
         /// <summary>
         /// Imports entity data from an Excel worksheet and stores it in the database.
         /// </summary>
         /// <param name="worksheet">The worksheet containing entity data.</param>
         /// <param name="createdBy">The identifier of the user who initiated the import.</param>
         /// <returns>A task that represents the asynchronous operation, returning a summary message of the import process.</returns>
-        public async Task<string> ImportEntities(ExcelWorksheet worksheet, string createdBy)
-        {
-            // Retrieves all existing entities from the service
-            List<EntityModel> entities = _entityService.GetAll();
-            // Gets the number of data rows in the worksheet
-            int rowCount = GetRowCount(worksheet);
-            // List to store entity models from the Excel file
-            var models = new List<EntityModel>();
-            // Counter for skipped records
-            int skippedRecordsCount = 0;
-            // Counter for inserted records
-            int insertedRecordsCount = 0;
-            // Result message for the import operation
-            var resultMessage = "";
-            // Counter for duplicate records
-            int dublicatedRecordsCount = 0;
-            // Gets the last entity to determine the next code
-            var lastEntity = _uow.EntityRepository.GetAll()
-                     .OrderByDescending(e => e.Code)
-                     .FirstOrDefault();
-            // Parses the last code or defaults to 0 if not found
-            string[] expectedHeaders = [
-              "EntityName*",
-              "CountryName*",
-              "CountryId*",
-              "CityName*",
-              "CityId*",
-              "Address*",
-              "IsChild",
-              "ParentEntity",
-              "ParentEntityId",
-              "Code*"];
-            try
-            {
-                // Checks if the worksheet is empty
-                if (rowCount == 0 || rowCount == -1)
-                {
-                    return resultMessage = "Entity Page = Uploaded File Entities sheets Is Empty";
-                }
-                // Read data from the Excel file into models
-                for (int row = 2; row <= rowCount + 1; row++)
-                {
-                    try
-                    {
-                        var Code = worksheet.Cells[row, 10].Text;
-                        var entityName = worksheet.Cells[row, 1].Text;
-                        var countryIdText = worksheet.Cells[row, 3].Text;
-                        var cityIdText = worksheet.Cells[row, 5].Text;
-                        var address = worksheet.Cells[row, 6].Text;
+        //public async Task<string> ImportEntities(ExcelWorksheet worksheet, string createdBy)
+        //{
+        //    // Retrieves all existing entities from the service
+        //    List<EntityModel> entities = _entityService.GetAll();
+        //    // Gets the number of data rows in the worksheet
+        //    int rowCount = GetRowCount(worksheet);
+        //    // List to store entity models from the Excel file
+        //    var models = new List<EntityModel>();
+        //    // Counter for skipped records
+        //    int skippedRecordsCount = 0;
+        //    // Counter for inserted records
+        //    int insertedRecordsCount = 0;
+        //    // Result message for the import operation
+        //    var resultMessage = "";
+        //    // Counter for duplicate records
+        //    int dublicatedRecordsCount = 0;
+        //    // Gets the last entity to determine the next code
+        //    var lastEntity = _uow.EntityRepository.GetAll()
+        //             .OrderByDescending(e => e.Code)
+        //             .FirstOrDefault();
+        //    // Parses the last code or defaults to 0 if not found
+        //    string[] expectedHeaders = [
+        //      "EntityName*",
+        //      "CountryName*",
+        //      "CountryId*",
+        //      "CityName*",
+        //      "CityId*",
+        //      "Address*",
+        //      "IsChild",
+        //      "ParentEntity",
+        //      "ParentTenantId",
+        //      "Code*"];
+        //    try
+        //    {
+        //        // Checks if the worksheet is empty
+        //        if (rowCount == 0 || rowCount == -1)
+        //        {
+        //            return resultMessage = "Entity Page = Uploaded File Entities sheets Is Empty";
+        //        }
+        //        // Read data from the Excel file into models
+        //        for (int row = 2; row <= rowCount + 1; row++)
+        //        {
+        //            try
+        //            {
+        //                var Code = worksheet.Cells[row, 10].Text;
+        //                var entityName = worksheet.Cells[row, 1].Text;
+        //                var countryIdText = worksheet.Cells[row, 3].Text;
+        //                var cityIdText = worksheet.Cells[row, 5].Text;
+        //                var address = worksheet.Cells[row, 6].Text;
 
-                        _ = int.TryParse(countryIdText, out int countryId);
-                        _ = int.TryParse(cityIdText, out int cityId);
+        //                _ = int.TryParse(countryIdText, out int countryId);
+        //                _ = int.TryParse(cityIdText, out int cityId);
 
-                        // if required fields missing → skip
-                        if (string.IsNullOrWhiteSpace(Code) ||
-                            string.IsNullOrWhiteSpace(entityName) ||
-                            countryId == 0 ||
-                            cityId == 0 ||
-                            string.IsNullOrWhiteSpace(address))
-                        {
-                            skippedRecordsCount++;
-                            continue;
-                        }
+        //                // if required fields missing ? skip
+        //                if (string.IsNullOrWhiteSpace(Code) ||
+        //                    string.IsNullOrWhiteSpace(entityName) ||
+        //                    countryId == 0 ||
+        //                    cityId == 0 ||
+        //                    string.IsNullOrWhiteSpace(address))
+        //                {
+        //                    skippedRecordsCount++;
+        //                    continue;
+        //                }
 
-                        var model = new EntityModel
-                        {
-                            Code = Code,
-                            EntityName = entityName,
-                            CountryId = countryId,
-                            CityId = cityId,
-                            EntityAddress = address,
-                            CreatedBy = createdBy,
-                        };
+        //                var model = new EntityModel
+        //                {
+        //                    Code = Code,
+        //                    EntityName = entityName,
+        //                    CountryId = countryId,
+        //                    CityId = cityId,
+        //                    EntityAddress = address,
+        //                    CreatedBy = createdBy,
+        //                };
 
-                        models.Add(model);
-                    }
-                    catch
-                    {
-                        skippedRecordsCount++; // row crashed due to wrong format
-                        continue;
-                    }
-                }
-                static bool Same(string a, string b)
-                {
-                    return string.Equals(
-                        a?.Replace(" ", "").Trim(),
-                        b?.Replace(" ", "").Trim(),
-                        StringComparison.OrdinalIgnoreCase
-                    );
-                }
-                for (int i = 0; i < expectedHeaders.Length; i++)
-                {
-                    string excelHeader = worksheet.Cells[1, i + 1].Text;
+        //                models.Add(model);
+        //            }
+        //            catch
+        //            {
+        //                skippedRecordsCount++; // row crashed due to wrong format
+        //                continue;
+        //            }
+        //        }
+        //        static bool Same(string a, string b)
+        //        {
+        //            return string.Equals(
+        //                a?.Replace(" ", "").Trim(),
+        //                b?.Replace(" ", "").Trim(),
+        //                StringComparison.OrdinalIgnoreCase
+        //            );
+        //        }
+        //        for (int i = 0; i < expectedHeaders.Length; i++)
+        //        {
+        //            string excelHeader = worksheet.Cells[1, i + 1].Text;
 
-                    if (!Same(excelHeader, expectedHeaders[i]))
-                    {
-                        return $"Incorrect file format. Expected header '{expectedHeaders[i]}' in column {i + 1}.";
-                    }
-                }
-                // Filters out existing entities to get only new ones
-                List<EntityModel> existingEntities = _entityService.GetAll();
-                var newModels = models.Where(model =>
-                !existingEntities.Any(existing => (existing.Code ?? "0") == model.Code)).ToList();
+        //            if (!Same(excelHeader, expectedHeaders[i]))
+        //            {
+        //                return $"Incorrect file format. Expected header '{expectedHeaders[i]}' in column {i + 1}.";
+        //            }
+        //        }
+        //        // Filters out existing entities to get only new ones
+        //        List<EntityModel> existingEntities = _entityService.GetAll();
+        //        var newModels = models.Where(model =>
+        //        !existingEntities.Any(existing => (existing.Code ?? "0") == model.Code)).ToList();
 
-                // Returns message if no new records to insert
-                if (newModels.Count == 0)
-                {
-                    dublicatedRecordsCount++;
-                }
+        //        // Returns message if no new records to insert
+        //        if (newModels.Count == 0)
+        //        {
+        //            dublicatedRecordsCount++;
+        //        }
 
-                // Processes each model for insertion
-                foreach (var model in models)
-                {
-                    // Checks if the entity already exists
-                    var existingEntity = await _uow.EntityRepository.Query().AnyAsync(p => p.Code == model.Code || (p.EntityName == model.EntityName && p.CountryId == model.CountryId && p.CityId == model.CityId && p.EntityAddress == model.EntityAddress));
-                    if (existingEntity)
-                    {
-                        // Increments duplicate count if entity exists
-                        continue;
-                    }
+        //        // Processes each model for insertion
+        //        foreach (var model in models)
+        //        {
+        //            // Checks if the entity already exists
+        //            var existingEntity = await _uow.EntityRepository.Query().AnyAsync(p => p.Code == model.Code || (p.EntityName == model.EntityName && p.CountryId == model.CountryId && p.CityId == model.CityId && p.EntityAddress == model.EntityAddress));
+        //            if (existingEntity)
+        //            {
+        //                // Increments duplicate count if entity exists
+        //                continue;
+        //            }
 
-                    // Sets creation and update timestamps
-                    model.CreatedByDateTime = DateTime.UtcNow;
-                    model.UpdatedByDateTime = DateTime.UtcNow;
-                    model.UpdatedBy = createdBy;
+        //            // Sets creation and update timestamps
+        //            model.CreatedByDateTime = DateTime.UtcNow;
+        //            model.UpdatedByDateTime = DateTime.UtcNow;
+        //            model.UpdatedBy = createdBy;
 
-                    var entity = _mapper.Map<Entity>(model);
+        //            var entity = _mapper.Map<Entity>(model);
 
-                    // Adds entity to repository
-                    _uow.EntityRepository.Add(entity);
-                }
-                insertedRecordsCount = newModels.Count;
-                // Updates import counts
-                UpdateImportCounts(rowCount, insertedRecordsCount);
+        //            // Adds entity to repository
+        //            _uow.EntityRepository.Add(entity);
+        //        }
+        //        insertedRecordsCount = newModels.Count;
+        //        // Updates import counts
+        //        UpdateImportCounts(rowCount, insertedRecordsCount);
 
-                // Commit the changes to the database
-                await _uow.CompleteAsync();
+        //        // Commit the changes to the database
+        //        await _uow.CompleteAsync();
 
-                // Builds result message based on import results
-                if (newModels.Count > 0)
-                {
-                    resultMessage = $"Entity Page= {newModels.Count} Entities Inserted Successfully.{Environment.NewLine}";
-                }
-                if (skippedRecordsCount > 0)
-                {
-                    resultMessage += $"Entity Page={skippedRecordsCount} records were not inserted because of missing required field.{Environment.NewLine}";
-                }
-                if (dublicatedRecordsCount > 0)
-                {
-                    resultMessage += $"Entity Page= {dublicatedRecordsCount} record already exists.{Environment.NewLine}";
-                }
-            }
-            catch (Exception ex)
-            {
-                // Returns error message if exception occurs
-                resultMessage = "Error Entity Page = " + ex.Message + Environment.NewLine;
-            }
-            return resultMessage;
-        }
+        //        // Builds result message based on import results
+        //        if (newModels.Count > 0)
+        //        {
+        //            resultMessage = $"Entity Page= {newModels.Count} Entities Inserted Successfully.{Environment.NewLine}";
+        //        }
+        //        if (skippedRecordsCount > 0)
+        //        {
+        //            resultMessage += $"Entity Page={skippedRecordsCount} records were not inserted because of missing required field.{Environment.NewLine}";
+        //        }
+        //        if (dublicatedRecordsCount > 0)
+        //        {
+        //            resultMessage += $"Entity Page= {dublicatedRecordsCount} record already exists.{Environment.NewLine}";
+        //        }
+        //    }
+        //    catch (Exception ex)
+        //    {
+        //        // Returns error message if exception occurs
+        //        resultMessage = "Error Entity Page = " + ex.Message + Environment.NewLine;
+        //    }
+        //    return resultMessage;
+        //}
 
         /// <summary>
         /// Imports a list of managed entities from an Excel worksheet and stores them in the database.
@@ -439,12 +421,12 @@ namespace EligibilityPlatform.Application.Services
         /// A task that represents the asynchronous operation, returning a summary message 
         /// about the number of records inserted, skipped, or marked as duplicates.
         /// </returns>
-        public async Task<string> ImportList(ExcelWorksheet worksheet, string createdBy, int entityId)
+        public async Task<string> ImportList(ExcelWorksheet worksheet, string createdBy, int tenantId)
         {
             // Gets the number of data rows in the worksheet
             int rowCount = GetRowCount(worksheet);
             // List to store managed list models
-            var models = new List<ManagedList>();
+            List<ManagedList> models = [];
             // Counter for skipped records
             int skippedRecordsCount = 0;
             // Counter for duplicate records
@@ -509,7 +491,7 @@ namespace EligibilityPlatform.Application.Services
                         // Sets the list name
                         ListName = ListName,
                         // Parses and sets entity ID
-                        EntityId = entityId,
+                        TenantId = tenantId,
                         // Sets the created by user
                         CreatedBy = createdBy,
                         UpdatedBy = createdBy
@@ -522,7 +504,7 @@ namespace EligibilityPlatform.Application.Services
                 foreach (var model in models)
                 {
                     // Checks if the managed list already exists
-                    var existingEntity = await _uow.ManagedListRepository.Query().AnyAsync(p => p.ListName == model.ListName && p.EntityId == model.EntityId);
+                    var existingEntity = await _uow.ManagedListRepository.Query().AnyAsync(p => p.ListName == model.ListName && p.TenantId == model.TenantId);
                     if (existingEntity)
                     {
                         // Increments duplicate count if managed list exists
@@ -543,24 +525,16 @@ namespace EligibilityPlatform.Application.Services
                 await _uow.CompleteAsync();
                 // Updates import counts
                 UpdateImportCounts(rowCount, insertedRecordsCount);
+
                 // Builds result message based on import results
-                if (insertedRecordsCount > 0)
-                {
-                    resultMessage = $" List Page = {insertedRecordsCount} List Items Inserted Successfully.";
-                }
-                if (skippedRecordsCount > 0)
-                {
-                    resultMessage += $" List Page = {skippedRecordsCount} records were not inserted because of missing required field.{Environment.NewLine}";
-                }
-                if (dublicatedRecordsCount > 0)
-                {
-                    resultMessage += $" List Page = {dublicatedRecordsCount}  record already exists.{Environment.NewLine}";
-                }
+                resultMessage = $"{insertedRecordsCount} {GlobalcConstants.Created} " +
+                               $"{dublicatedRecordsCount} duplicates skipped, " +
+                               $"{skippedRecordsCount} invalid rows skipped.";
             }
             catch (Exception ex)
             {
                 // Returns error message if exception occurs
-                resultMessage += "Error On List Page = " + ex.Message + Environment.NewLine;
+                resultMessage = $"{GlobalcConstants.GeneralError} Error (Lists): {ex.Message}";
             }
             return resultMessage;
         }
@@ -571,12 +545,12 @@ namespace EligibilityPlatform.Application.Services
         /// <param name="worksheet">The worksheet containing the list item data.</param>
         /// <param name="createdBy">The identifier of the user who initiated the import.</param>
         /// <returns>A task that represents the asynchronous operation, returning a summary message of the import process.</returns>
-        public async Task<string> ImportListIteams(ExcelWorksheet worksheet, string createdBy)
+        public async Task<string> ImportListIteams(ExcelWorksheet worksheet, string createdBy, int tenantId)
         {
             // Gets the number of data rows in the worksheet
             int rowCount = GetRowCount(worksheet);
             // List to store list item models
-            var models = new List<ListItemModel>();
+            List<ListItemModel> models = [];
             // Counter for skipped records
             int skippedRecordsCount = 0;
             // Counter for duplicate records
@@ -645,7 +619,9 @@ namespace EligibilityPlatform.Application.Services
                         ListId = int.TryParse(ListId, out int listId) ? listId : 0,
                         // Sets the created by user
                         CreatedBy = createdBy,
-                        UpdatedBy = createdBy
+                        UpdatedBy = createdBy,
+                        TenantId = tenantId
+
                     };
                     // Adds model to the list
                     models.Add(model);
@@ -668,6 +644,7 @@ namespace EligibilityPlatform.Application.Services
                     // Sets creation and update timestamps
                     model.CreatedByDateTime = DateTime.UtcNow;
                     model.UpdatedByDateTime = DateTime.UtcNow;
+
                     // Adds list item to repository
                     _uow.ListItemRepository.Add(_mapper.Map<ListItem>(model));
                     // Increments inserted records count
@@ -679,24 +656,16 @@ namespace EligibilityPlatform.Application.Services
 
                 // Updates import counts
                 UpdateImportCounts(rowCount, insertedRecordsCount);
+
                 // Builds result message based on import results
-                if (insertedRecordsCount > 0)
-                {
-                    resultMessage = $"List Iteam = {models.Count} List Items Inserted Successfully.";
-                }
-                if (skippedRecordsCount > 0)
-                {
-                    resultMessage += $"List Iteam = {skippedRecordsCount} records were not inserted because of missing required field. {Environment.NewLine}";
-                }
-                if (dublicatedRecordsCount > 0)
-                {
-                    resultMessage += $"List Iteam = {dublicatedRecordsCount} record already exists.{Environment.NewLine}";
-                }
+                resultMessage = $"{insertedRecordsCount} {GlobalcConstants.Created} " +
+                               $"{dublicatedRecordsCount} duplicates skipped, " +
+                               $"{skippedRecordsCount} invalid rows skipped.";
             }
             catch (Exception ex)
             {
                 // Returns error message if exception occurs
-                resultMessage = "Error On List Iteam page = " + ex.Message + Environment.NewLine;
+                resultMessage = $"{GlobalcConstants.GeneralError} Error (ListItem): {ex.Message}";
             }
             return resultMessage;
         }
@@ -708,140 +677,6 @@ namespace EligibilityPlatform.Application.Services
         /// <param name="Identifier">The identifier for the parameter type.</param>
         /// <param name="createdBy">The identifier of the user who initiated the import.</param>
         /// <returns>A task that represents the asynchronous operation, returning a summary message of the import process.</returns>
-        public async Task<string> ImportParameterCustomer(ExcelWorksheet worksheet, int Identifier, string createdBy)
-        {
-            // Gets the number of data rows in the worksheet
-            int rowCount = GetRowCount(worksheet);
-            // List to store parameter models
-            var models = new List<Parameter>();
-            // Counter for skipped records
-            int skippedRecordsCount = 0;
-            // Counter for duplicate records
-            int dublicatedRecordsCount = 0;
-            // Counter for inserted records
-            int insertedRecordsCount = 0;
-            // Result message for the import operation
-            var resultMessage = "";
-
-            try
-            {
-                // Checks if the worksheet is empty
-                if (rowCount == 0 || rowCount == -1)
-                {
-                    return resultMessage = " Cutomer Parameter = Uploaded File Customer-Parameter sheets Is Empty";
-                }
-                // Read data from the Excel file into models
-                for (int row = 2; row <= rowCount + 1; row++)
-                {
-                    // Reads parameter name from column 1
-                    var ParameterName = worksheet.Cells[row, 1].Text;
-                    // Reads data type ID from column 3
-                    var DataTypeId = worksheet.Cells[row, 3].Text;
-                    // Reads has factors flag from column 4
-                    var HasFactors = worksheet.Cells[row, 4].Text;
-                    // Reads entity ID from column 10
-                    var EntityId = worksheet.Cells[row, 10].Text;
-                    // Reads condition ID from column 8
-                    var ConditionId = worksheet.Cells[row, 8].Text;
-                    // Reads factor order from column 6
-                    var FactorOrder = worksheet.Cells[row, 6].Text;
-
-                    // Check for missing or invalid data
-                    if (string.IsNullOrWhiteSpace(ParameterName) || !int.TryParse(DataTypeId, out _) || string.IsNullOrWhiteSpace(HasFactors) || !int.TryParse(EntityId, out _))
-                    {
-                        // Increments skipped records count if required fields are missing
-                        skippedRecordsCount++;
-                        continue;
-                    }
-                    // Parses has factors flag
-                    bool factors = bool.TryParse(HasFactors, out bool hasFactors) && hasFactors;
-                    // Additional validation if factors are enabled
-                    if (factors)
-                    {
-                        if (string.IsNullOrWhiteSpace(FactorOrder) || !int.TryParse(ConditionId, out _))
-                        {
-                            // Increments skipped records count if factor-related fields are missing
-                            skippedRecordsCount++;
-                            continue;
-                        }
-                    }
-
-                    // Creates a new parameter model
-                    var model = new Parameter
-                    {
-                        // Sets the parameter name
-                        ParameterName = ParameterName,
-                        // Parses and sets data type ID
-                        DataTypeId = int.TryParse(DataTypeId, out int dataTypeId) ? dataTypeId : 0,
-                        // Sets the has factors flag
-                        HasFactors = factors,
-                        // Sets the created by user
-                        CreatedBy = createdBy,
-                        // Sets the parameter identifier
-                        Identifier = Identifier,
-                        // Marks parameter as required
-                        IsRequired = true,
-                        // Parses and sets entity ID
-                        EntityId = int.TryParse(EntityId, out int entityId) ? entityId : 0,
-                        // Parses and sets condition ID (nullable)
-                        ConditionId = int.TryParse(ConditionId, out int conditionId) ? conditionId : null,
-                        // Sets the factor order
-                        FactorOrder = FactorOrder,
-                    };
-                    // Adds model to the list
-                    models.Add(model);
-                }
-
-                // Processes each model for insertion
-                foreach (var model in models)
-                {
-                    // Checks if the parameter already exists
-                    var existingEntity = await _uow.ParameterRepository.Query().AnyAsync(p => p.ParameterName == model.ParameterName && p.DataTypeId == model.DataTypeId && p.HasFactors == model.HasFactors && p.EntityId == model.EntityId && p.ConditionId == model.ConditionId && p.FactorOrder == model.FactorOrder);
-                    if (existingEntity)
-                    {
-                        // Increments duplicate count if parameter exists
-                        dublicatedRecordsCount++;
-                        continue;
-                    }
-
-                    // Sets creation and update timestamps
-                    model.CreatedByDateTime = DateTime.UtcNow;
-                    model.UpdatedByDateTime = DateTime.UtcNow;
-                    // Maps model to parameter entity
-                    var entity = _mapper.Map<Parameter>(model);
-                    // Adds parameter to repository
-                    _uow.ParameterRepository.Add(entity);
-                    // Increments inserted records count
-                    insertedRecordsCount++;
-                }
-
-                // Commits changes to the database
-                await _uow.CompleteAsync();
-
-                // Updates import counts
-                UpdateImportCounts(rowCount, insertedRecordsCount);
-
-                // Builds result message based on import results
-                if (insertedRecordsCount > 0)
-                {
-                    resultMessage = $" Cutomer Parameter = {models.Count} Parameter Customer Inserted Successfully.";
-                }
-                if (skippedRecordsCount > 0)
-                {
-                    resultMessage += $" Cutomer Parameter = {skippedRecordsCount} records were not inserted because of missing required field.";
-                }
-                if (dublicatedRecordsCount > 0)
-                {
-                    resultMessage += $" Cutomer Parameter =  {dublicatedRecordsCount} record already exists.";
-                }
-            }
-            catch (Exception ex)
-            {
-                // Returns error message if exception occurs
-                resultMessage = "Error On Cutomer Parameter = " + ex.Message;
-            }
-            return resultMessage;
-        }
 
         /// <summary>
         /// Imports product parameters from an Excel worksheet.
@@ -850,12 +685,12 @@ namespace EligibilityPlatform.Application.Services
         /// <param name="Identifier">The identifier for the parameter type.</param>
         /// <param name="createdBy">The identifier of the user who initiated the import.</param>
         /// <returns>A task that represents the asynchronous operation, returning a summary message of the import process.</returns>
-        public async Task<string> ImportParameterProduct(ExcelWorksheet worksheet, int Identifier, string createdBy, int entityId)
+        public async Task<string> ImportParameterProduct(ExcelWorksheet worksheet, string createdBy, int tenantId)
         {
             // Gets the number of data rows in the worksheet
             int rowCount = GetRowCount(worksheet);
             // List to store parameter models
-            var models = new List<Parameter>();
+            List<Parameter> models = [];
             // Counter for skipped records
             int skippedRecordsCount = 0;
             // Counter for duplicate records
@@ -910,7 +745,7 @@ namespace EligibilityPlatform.Application.Services
                     var parameterName = worksheet.Cells[row, 1].Text?.Trim();
                     var dataTypeId = worksheet.Cells[row, 3].Text?.Trim();
                     var isMandatory = worksheet.Cells[row, 4].Text?.Trim();
-                    string excelKey = $"{parameterName?.ToLower()}_{entityId}";
+                    string excelKey = $"{parameterName?.ToLower()}_{tenantId}";
 
                     if (excelDuplicateCheck.Contains(excelKey))
                     {
@@ -940,11 +775,11 @@ namespace EligibilityPlatform.Application.Services
                         DataTypeId = int.TryParse(dataTypeId, out int dataTypeIds) ? dataTypeIds : 0,
                         // Sets the has factors flag
                         // Sets the parameter identifier
-                        Identifier = Identifier,
+                        Identifier = 0,
                         // Sets the created by user
                         CreatedBy = createdBy,
                         // Parses and sets entity ID
-                        EntityId = entityId,
+                        TenantId = tenantId,
                         // Parses and sets condition ID (nullable)
                         IsRequired = bool.TryParse(isMandatory, out bool isRequired) && isRequired,
                     };
@@ -956,7 +791,7 @@ namespace EligibilityPlatform.Application.Services
                 foreach (var model in models)
                 {
                     // Checks if the parameter already exists
-                    var existingEntity = await _uow.ParameterRepository.Query().AnyAsync(p => p.ParameterName == model.ParameterName && p.EntityId == model.EntityId);
+                    var existingEntity = await _uow.ParameterRepository.Query().AnyAsync(p => p.ParameterName == model.ParameterName && p.TenantId == model.TenantId);
                     if (existingEntity)
                     {
                         // Increments duplicate count if parameter exists
@@ -978,22 +813,14 @@ namespace EligibilityPlatform.Application.Services
 
                 UpdateImportCounts(rowCount, insertedRecordsCount);
 
-                if (insertedRecordsCount > 0)
-                {
-                    resultMessage = $" Product Parameter = {insertedRecordsCount} Product Parameter Inserted Successfully.";
-                }
-                if (skippedRecordsCount > 0)
-                {
-                    resultMessage += $" Product Parameter = {skippedRecordsCount} records were not inserted because of missing required field.";
-                }
-                if (dublicatedRecordsCount > 0)
-                {
-                    resultMessage += $" Product Parameter = {dublicatedRecordsCount} record already exists.";
-                }
+                // Final message
+                resultMessage = $"{insertedRecordsCount} {GlobalcConstants.Created} " +
+                               $"{dublicatedRecordsCount} duplicates skipped, " +
+                               $"{skippedRecordsCount} invalid rows skipped.";
             }
             catch (Exception ex)
             {
-                resultMessage = "Error On Product Parameter = " + ex.Message;
+                resultMessage = $"{GlobalcConstants.GeneralError} Error (Product Parameter): {ex.Message}";
             }
 
             return resultMessage;
@@ -1004,12 +831,12 @@ namespace EligibilityPlatform.Application.Services
         /// <param name="worksheet">The worksheet containing the factor data.</param>
         /// <param name="createdBy">The identifier of the user who initiated the import.</param>
         /// <returns>A task that represents the asynchronous operation, returning a summary message of the import process.</returns>
-        public async Task<string> ImportFactor(ExcelWorksheet worksheet, string createdBy, int entityId)
+        public async Task<string> ImportFactor(ExcelWorksheet worksheet, string createdBy, int tenantId)
         {
             // Gets the total number of rows in the worksheet
             int rowCount = GetRowCount(worksheet);
             // Initializes a list to store factor models
-            var models = new List<Factor>();
+            List<Factor> models = [];
             // Counter for skipped records due to validation errors
             int skippedRecordsCount = 0;
             // Counter for duplicate records found in the database
@@ -1033,7 +860,7 @@ namespace EligibilityPlatform.Application.Services
        ];
 
                 // Read header row
-                var excelHeaders = new List<string>();
+                List<string> excelHeaders = [];
                 for (int col = 1; col <= requiredHeaders.Length; col++)
                 {
                     excelHeaders.Add(worksheet.Cells[1, col].Text?.Trim()!);
@@ -1115,7 +942,7 @@ namespace EligibilityPlatform.Application.Services
                         // Skips insertion for duplicate records
                         continue;
                     }
-                    model.EntityId = entityId;
+                    model.TenantId = tenantId;
                     // Sets creation timestamp to current UTC time
                     model.CreatedByDateTime = DateTime.UtcNow;
                     // Sets first update timestamp to current UTC time
@@ -1129,32 +956,17 @@ namespace EligibilityPlatform.Application.Services
                 // Commits all changes to database
                 await _uow.CompleteAsync();
 
-                // Updates global import statistics
                 UpdateImportCounts(rowCount, insertedRecordsCount);
 
-                // Builds success message if records were inserted
-                if (insertedRecordsCount > 0)
-                {
-                    // Sets success message with count
-                    resultMessage = $" Factor page = {insertedRecordsCount} Factor Inserted Successfully.";
-                }
-                // Appends skipped records message if any were skipped
-                if (skippedRecordsCount > 0)
-                {
-                    // Appends skipped records information to result message
-                    resultMessage += $" Factor page = {skippedRecordsCount} records were not inserted because of missing required field.";
-                }
-                // Appends duplicate records message if any duplicates found
-                if (dublicatedRecordsCount > 0)
-                {
-                    // Appends duplicate records information to result message
-                    resultMessage += $" Factor page = {dublicatedRecordsCount} record already exists.";
-                }
+                // Builds result message based on import results
+                resultMessage = $"{insertedRecordsCount} {GlobalcConstants.Created} " +
+                               $"{dublicatedRecordsCount} duplicates skipped, " +
+                               $"{skippedRecordsCount} invalid rows skipped.";
             }
             catch (Exception ex)
             {
                 // Returns error message with exception details
-                resultMessage = "Error On Factor page = " + ex.Message;
+                resultMessage = $"{GlobalcConstants.GeneralError} Error (Factor): {ex.Message}";
             }
 
             // Returns final result message
@@ -1167,12 +979,12 @@ namespace EligibilityPlatform.Application.Services
         /// <param name="worksheet">The worksheet containing the category data.</param>
         /// <param name="createdBy">The identifier of the user who initiated the import.</param>
         /// <returns>A task that represents the asynchronous operation, returning a summary message of the import process.</returns>
-        public async Task<string> ImportCategory(ExcelWorksheet worksheet, string createdBy)
+        public async Task<string> ImportCategory(ExcelWorksheet worksheet, string createdBy, int tenantId)
         {
             // Gets the total number of rows in the worksheet
             int rowCount = GetRowCount(worksheet);
             // Initializes a list to store category models
-            var models = new List<Category>();
+            List<Category> models = [];
             // Counter for skipped records due to validation errors
             int skippedRecordsCount = 0;
             // Counter for duplicate records found in the database
@@ -1186,7 +998,7 @@ namespace EligibilityPlatform.Application.Services
     "CategoryName*",
     "CatDescription*",
     "EntityName*",
-    "EntityId*"
+    "TenantId*"
 ];
 
             // Read header row from Excel
@@ -1221,10 +1033,10 @@ namespace EligibilityPlatform.Application.Services
                     // Reads category description from column 2
                     var CatDescription = worksheet.Cells[row, 2].Text;
                     // Reads entity ID from column 4
-                    var EntityId = worksheet.Cells[row, 4].Text;
+                    //var TenantId = worksheet.Cells[row, 4].Text;
 
                     // Check for empty or invalid fields
-                    if (string.IsNullOrWhiteSpace(CategoryName) || string.IsNullOrWhiteSpace(CatDescription) || !int.TryParse(EntityId, out _))
+                    if (string.IsNullOrWhiteSpace(CategoryName) || string.IsNullOrWhiteSpace(CatDescription))
                     {
                         // Increments skipped records counter
                         skippedRecordsCount++;
@@ -1240,7 +1052,7 @@ namespace EligibilityPlatform.Application.Services
                         // Sets category description from Excel data
                         CatDescription = CatDescription,
                         // Parses and sets entity ID, defaults to 0 if invalid
-                        EntityId = int.TryParse(EntityId, out int entityId) ? entityId : 0,
+                        TenantId = tenantId,
                         // Sets creator identifier
                         CreatedBy = createdBy
                     };
@@ -1252,7 +1064,7 @@ namespace EligibilityPlatform.Application.Services
                 foreach (var model in models)
                 {
                     // Checks if identical record already exists in database
-                    var existingEntity = await _uow.CategoryRepository.Query().AnyAsync(p => p.CategoryName == model.CategoryName && p.EntityId == model.EntityId);
+                    var existingEntity = await _uow.CategoryRepository.Query().AnyAsync(p => p.CategoryName == model.CategoryName && p.TenantId == model.TenantId);
                     if (existingEntity)
                     {
                         // Increments duplicate records counter
@@ -1274,32 +1086,17 @@ namespace EligibilityPlatform.Application.Services
                 // Commits all changes to database
                 await _uow.CompleteAsync();
 
-                // Updates global import statistics
                 UpdateImportCounts(rowCount, insertedRecordsCount);
 
-                // Builds success message if records were inserted
-                if (insertedRecordsCount > 0)
-                {
-                    // Sets success message with count
-                    resultMessage = $" Category page = {insertedRecordsCount} Category Inserted Successfully.";
-                }
-                // Appends skipped records message if any were skipped
-                if (skippedRecordsCount > 0)
-                {
-                    // Appends skipped records information to result message
-                    resultMessage += $" Category page = {skippedRecordsCount} records were not inserted because of missing required field.";
-                }
-                // Appends duplicate records message if any duplicates found
-                if (dublicatedRecordsCount > 0)
-                {
-                    // Appends duplicate records information to result message
-                    resultMessage += $" Category page =  {dublicatedRecordsCount} record already exists.";
-                }
+                // Builds result message based on import results
+                resultMessage = $"{insertedRecordsCount} {GlobalcConstants.Created} " +
+                               $"{dublicatedRecordsCount} duplicates skipped, " +
+                               $"{skippedRecordsCount} invalid rows skipped.";
             }
             catch (Exception ex)
             {
                 // Returns error message with exception details
-                resultMessage = "Error On Category page = " + ex.Message;
+                resultMessage = $"{GlobalcConstants.GeneralError} Error (Category): {ex.Message}";
             }
 
             // Returns final result message
@@ -1312,12 +1109,12 @@ namespace EligibilityPlatform.Application.Services
         /// <param name="worksheet">The worksheet containing the product info data.</param>
         /// <param name="createdBy">The identifier of the user who initiated the import.</param>
         /// <returns>A task that represents the asynchronous operation, returning a summary message of the import process.</returns>
-        public async Task<string> ImportInfo(ExcelWorksheet worksheet, string createdBy)
+        public async Task<string> ImportInfo(ExcelWorksheet worksheet, string createdBy, int tenantId)
         {
             // Gets the total number of rows in the worksheet
             int rowCount = GetRowCount(worksheet);
             // Initializes a list to store product models
-            var models = new List<Product>();
+            List<Product> models = [];
             // Counter for skipped records due to validation errors
             int skippedRecordsCount = 0;
             // Counter for duplicate records found in the database
@@ -1329,12 +1126,12 @@ namespace EligibilityPlatform.Application.Services
             string[] requiredHeaders =
 [
     "Code*",
-    "StreamName*",
+    "ProductName*",
     "Category*",
     "CategoryId*",
     "Entity*",
-    "EntityId*",
-    "StreamImage",
+    "Entity*",
+    "ProductImage",
     "Narrative",
     "Description"
 
@@ -1362,7 +1159,7 @@ namespace EligibilityPlatform.Application.Services
                 if (rowCount == 0 || rowCount == -1)
                 {
                     // Returns message indicating empty worksheet
-                    return resultMessage = " Stream page = Uploaded File Info sheets Is Empty";
+                    return resultMessage = "Product page = Uploaded File Info sheets Is Empty";
                 }
                 // Processes each row in the worksheet
                 for (int row = 2; row <= rowCount + 1; row++)
@@ -1375,8 +1172,6 @@ namespace EligibilityPlatform.Application.Services
                     var CategoryId = worksheet.Cells[row, 4].Text;
                     // Reads entity from column 5
                     var Entity = worksheet.Cells[row, 5].Text;
-                    // Reads entity ID from column 6
-                    var EntityId = worksheet.Cells[row, 6].Text;
                     // Reads image URL from column 7
                     var imageUrl = worksheet.Cells[row, 7].Text;
                     // Reads narrative from column 8
@@ -1385,7 +1180,7 @@ namespace EligibilityPlatform.Application.Services
                     var Description = worksheet.Cells[row, 9].Text;
 
                     // Check for missing or invalid data
-                    if (string.IsNullOrWhiteSpace(Code) || !int.TryParse(CategoryId, out _) || string.IsNullOrWhiteSpace(ProductName) || !int.TryParse(EntityId, out _))
+                    if (string.IsNullOrWhiteSpace(Code) || !int.TryParse(CategoryId, out int parsedCategoryId) || parsedCategoryId <= 0 || string.IsNullOrWhiteSpace(ProductName))
                     {
                         // Increments skipped records counter
                         skippedRecordsCount++;
@@ -1400,16 +1195,12 @@ namespace EligibilityPlatform.Application.Services
                         Code = Code,
                         // Sets product name from Excel data
                         ProductName = ProductName,
-                        // Parses and sets category ID, defaults to 0 if invalid
-                        CategoryId = int.TryParse(CategoryId, out int categoryId) ? categoryId : 0,
+                        // Sets parsed category ID
+                        CategoryId = parsedCategoryId,
                         // Parses and sets entity ID, defaults to 0 if invalid
-                        EntityId = int.TryParse(EntityId, out int entityId) ? entityId : 0,
-                        // Converts image URL to byte array if provided, otherwise null
-                        ProductImage = await SafeLoadImage(imageUrl),
+                        TenantId = tenantId,
                         // Sets narrative from Excel data
                         Narrative = Narrative,
-                        // Sets description from Excel data
-                        Description = Description,
                         // Sets creator identifier
                         CreatedBy = createdBy
                     };
@@ -1421,7 +1212,7 @@ namespace EligibilityPlatform.Application.Services
                 foreach (var model in models)
                 {
                     // Checks if identical record already exists in database
-                    var existingEntity = await _uow.ProductRepository.Query().AnyAsync(p => p.Code == model.Code || (p.ProductName == model.ProductName && p.CategoryId == model.CategoryId && p.EntityId == model.EntityId && p.EntityId == model.EntityId));
+                    var existingEntity = await _uow.ProductRepository.Query().AnyAsync(p => p.Code == model.Code || (p.ProductName == model.ProductName && p.CategoryId == model.CategoryId && p.TenantId == model.TenantId && p.TenantId == model.TenantId));
                     if (existingEntity)
                     {
                         // Increments duplicate records counter
@@ -1434,8 +1225,6 @@ namespace EligibilityPlatform.Application.Services
                     model.CreatedByDateTime = DateTime.UtcNow;
                     // Sets first update timestamp to current UTC time
                     model.UpdatedByDateTime = DateTime.UtcNow;
-                    // Sets category ID to null if it's 0, otherwise keeps the value
-                    model.CategoryId = model.CategoryId == 0 ? null : model.CategoryId;
                     // Maps and adds model to repository for insertion
                     _uow.ProductRepository.Add(_mapper.Map<Product>(model));
                     // Increments inserted records counter
@@ -1445,32 +1234,17 @@ namespace EligibilityPlatform.Application.Services
                 // Commits all changes to database
                 await _uow.CompleteAsync();
 
-                // Updates global import statistics
                 UpdateImportCounts(rowCount, insertedRecordsCount);
 
-                // Builds success message if records were inserted
-                if (insertedRecordsCount > 0)
-                {
-                    // Sets success message with count
-                    resultMessage = $" Stream page = {insertedRecordsCount} Stream Inserted Successfully.";
-                }
-                // Appends skipped records message if any were skipped
-                if (skippedRecordsCount > 0)
-                {
-                    // Appends skipped records information to result message
-                    resultMessage += $" Stream page = {skippedRecordsCount} records were not inserted because of missing required field.";
-                }
-                // Appends duplicate records message if any duplicates found
-                if (dublicatedRecordsCount > 0)
-                {
-                    // Appends duplicate records information to result message
-                    resultMessage += $" Stream page = {dublicatedRecordsCount} record already exists.";
-                }
+                // Builds result message based on import results
+                resultMessage = $"{insertedRecordsCount} {GlobalcConstants.Created} " +
+                               $"{dublicatedRecordsCount} duplicates skipped, " +
+                               $"{skippedRecordsCount} invalid rows skipped.";
             }
             catch (Exception ex)
             {
                 // Returns error message with exception details
-                resultMessage = "Error On Stream page = " + ex.Message;
+                resultMessage = $"{GlobalcConstants.GeneralError} Error (Product): {ex.Message}";
             }
 
             // Returns final result message
@@ -1487,7 +1261,7 @@ namespace EligibilityPlatform.Application.Services
             }
             catch
             {
-                // URL not valid / file missing / permission denied → return null
+                // URL not valid / file missing / permission denied ? return null
                 return null;
             }
         }
@@ -1541,12 +1315,12 @@ namespace EligibilityPlatform.Application.Services
         /// <param name="worksheet">The worksheet containing the details data.</param>
         /// <param name="createdBy">The identifier of the user who initiated the import.</param>
         /// <returns>A task that represents the asynchronous operation, returning a summary message of the import process.</returns>
-        public async Task<string> ImportDetails(ExcelWorksheet worksheet, string createdBy)
+        public async Task<string> ImportDetails(ExcelWorksheet worksheet, string createdBy, int tenantId)
         {
             // Gets the total number of rows in the worksheet
             int rowCount = GetRowCount(worksheet);
             // Initializes a list to store product parameter models
-            var models = new List<ProductParam>();
+            List<ProductParam> models = [];
             // Counter for skipped records due to validation errors
             int skippedRecordsCount = 0;
             // Counter for successfully inserted records
@@ -1569,8 +1343,6 @@ namespace EligibilityPlatform.Application.Services
                 {
                     // Reads product ID from column 2
                     var productId = worksheet.Cells[row, 2].Text;
-                    // Reads entity ID from column 4
-                    var entityId = worksheet.Cells[row, 4].Text;
                     // Reads parameter ID from column 6
                     var parameterId = worksheet.Cells[row, 6].Text;
                     // Reads parameter value from column 7
@@ -1581,7 +1353,7 @@ namespace EligibilityPlatform.Application.Services
                     var IsRequired = worksheet.Cells[row, 9].Text;
 
                     // Check if required fields are empty or invalid
-                    if (!int.TryParse(productId, out _) || !int.TryParse(entityId, out _) || !int.TryParse(parameterId, out _) || string.IsNullOrEmpty(paramValue) || string.IsNullOrEmpty(DisplayOrder) || !bool.TryParse(IsRequired, out _))
+                    if (!int.TryParse(productId, out _) || !int.TryParse(parameterId, out _) || string.IsNullOrEmpty(paramValue) || string.IsNullOrEmpty(DisplayOrder) || !bool.TryParse(IsRequired, out _))
                     {
                         // Increments skipped records counter
                         skippedRecordsCount++;
@@ -1594,8 +1366,8 @@ namespace EligibilityPlatform.Application.Services
                     {
                         // Parses and sets product ID, defaults to 0 if invalid
                         ProductId = int.TryParse(productId, out int ProductId) ? ProductId : 0,
-                        // Parses and sets entity ID, defaults to 0 if invalid
-                        EntityId = int.TryParse(entityId, out int EntityId) ? EntityId : 0,
+                        // Sets entity ID from the passed tenantId parameter
+                        TenantId = tenantId,
                         // Parses and sets parameter ID, defaults to 0 if invalid
                         ParameterId = int.TryParse(parameterId, out int ParameterId) ? ParameterId : 0,
                         // Sets parameter value from Excel data
@@ -1649,162 +1421,25 @@ namespace EligibilityPlatform.Application.Services
                     resultMessage = $" Details page = {models.Count} Details Inserted Successfully.";
                 }
                 // Appends skipped records message if any were skipped
-                if (skippedRecordsCount > 0)
-                {
-                    // Appends skipped records information to result message
-                    resultMessage += $" Details page = {skippedRecordsCount} records were not inserted because of missing required field.";
-                }
-                // Appends duplicate records message if any duplicates found
-                if (dublicatedRecordsCount > 0)
-                {
-                    // Appends duplicate records information to result message
-                    resultMessage += $" Details page = {dublicatedRecordsCount} record already exists.";
-                }
+                UpdateImportCounts(rowCount, insertedRecordsCount);
+
+                // Builds result message based on import results
+                resultMessage = $"{insertedRecordsCount} {GlobalcConstants.Created} " +
+                               $"{dublicatedRecordsCount} duplicates skipped, " +
+                               $"{skippedRecordsCount} invalid rows skipped.";
             }
             catch (Exception ex)
             {
                 // Returns error message with exception details
-                resultMessage = "Error On Details page = " + ex.Message;
+                resultMessage = $"{GlobalcConstants.GeneralError} Error (Details): {ex.Message}";
             }
 
             // Returns final result message
             return resultMessage;
         }
 
-        public async Task<string> ImportEruleMaster(int entityId, Stream fileStream, string createdBy)
-        {
-            ExcelPackage.LicenseContext = LicenseContext.NonCommercial;
-            using var package = new ExcelPackage(fileStream);
-            var worksheet = package.Workbook.Worksheets[0];
 
-            if (worksheet == null)
-                return "Invalid file format. Worksheet not found.";
-
-            // Expected header row
-            string[] expectedHeaders =
-            [
-        "RuleName*",
-        "RuleDescription*",
-        "IsActive"
-            ];
-
-            static bool Same(string a, string b)
-            {
-                return string.Equals(
-                    a?.Replace(" ", "").Trim(),
-                    b?.Replace(" ", "").Trim(),
-                    StringComparison.OrdinalIgnoreCase
-                );
-            }
-
-            // Validate header row
-            for (int col = 0; col < expectedHeaders.Length; col++)
-            {
-                string header = worksheet.Cells[1, col + 1].Text.Trim();
-                if (!Same(header, expectedHeaders[col]))
-                {
-                    return $"Incorrect file format at Column {col + 1}. Expected '{expectedHeaders[col]}'.";
-                }
-            }
-
-            int rowCount = worksheet.Dimension?.Rows ?? 0;
-
-            if (rowCount <= 1)
-                return "ERuleMaster = Uploaded file is empty.";
-
-            int inserted = 0, skipped = 0, duplicate = 0;
-            var models = new List<EruleMaster>();
-            HashSet<string> excelDuplicateCheck = [];
-
-            try
-            {
-                for (int row = 2; row <= rowCount; row++)
-                {
-                    string ruleName = worksheet.Cells[row, 1].Text.Trim();
-                    string ruleDesc = worksheet.Cells[row, 2].Text.Trim();
-                    string isActiveStr = worksheet.Cells[row, 3].Text.Trim();
-
-                    // Excel-level duplicate prevention
-                    string excelKey = $"{ruleName?.ToLower()}_{entityId}";
-                    if (excelDuplicateCheck.Contains(excelKey))
-                    {
-                        skipped++;
-                        continue;
-                    }
-                    excelDuplicateCheck.Add(excelKey);
-
-                    // Required field validation
-                    if (string.IsNullOrEmpty(ruleName) || string.IsNullOrEmpty(ruleDesc))
-                    {
-                        skipped++;
-                        continue;
-                    }
-
-                    // Parse IsActive (supports: true/false/1/0/yes/no)
-                    bool isActive = false;
-                    if (!string.IsNullOrWhiteSpace(isActiveStr))
-                    {
-                        string lower = isActiveStr.ToLower();
-                        if (lower == "1" || lower == "true" || lower == "yes")
-                            isActive = true;
-                    }
-
-                    var master = new EruleMaster
-                    {
-                        EruleName = ruleName,
-                        EruleDesc = ruleDesc,
-                        IsActive = isActive,
-                        EntityId = entityId,
-                        CreatedBy = createdBy,
-                        CreatedByDateTime = DateTime.UtcNow,
-                        UpdatedBy = createdBy,
-                        UpdatedByDateTime = DateTime.UtcNow
-                    };
-
-                    models.Add(master);
-                }
-
-                // Insert models into DB
-                foreach (var model in models)
-                {
-                    bool exists = await _uow.EruleMasterRepository.Query()
-                        .AnyAsync(x => x.EntityId == entityId && x.EruleName == model.EruleName);
-
-                    if (exists)
-                    {
-                        duplicate++;
-                        continue;
-                    }
-
-                    _uow.EruleMasterRepository.Add(model);
-                    inserted++;
-                }
-
-                await _uow.CompleteAsync();
-
-                // Final combined message
-                var messages = new List<string>();
-
-                if (inserted > 0)
-                    messages.Add($" ERuleMaster = {inserted} record{(inserted > 1 ? "s" : "")} inserted successfully");
-
-                if (skipped > 0)
-                    messages.Add($" ERuleMaster = {skipped} record{(skipped > 1 ? "s were" : " was")} skipped due to missing required fields");
-
-                if (duplicate > 0)
-                    messages.Add($" ERuleMaster = {duplicate} duplicate record{(duplicate > 1 ? "s" : "")} found");
-
-                return messages.Count > 0
-                    ? string.Join(". ", messages) + "."
-                    : "No new records to insert.";
-            }
-            catch (Exception ex)
-            {
-                return "Error on ERuleMaster page: " + ex.Message;
-            }
-        }
-
-        public async Task<string> ImportEruleMaster(ExcelWorksheet worksheet, string createdBy, int entityId)
+        public async Task<string> ImportEruleMaster(ExcelWorksheet worksheet, string createdBy, int tenantId)
         {
             if (worksheet == null)
                 return "Invalid file format. Worksheet not found.";
@@ -1837,23 +1472,23 @@ namespace EligibilityPlatform.Application.Services
             }
 
             int rowCount = GetRowCount(worksheet);
-            if (rowCount <= 1)
+            if (rowCount <= 0)
                 return "Uploaded file is empty.";
 
             int inserted = 0, skipped = 0, duplicate = 0;
-            var models = new List<EruleMaster>();
+            List<EruleMaster> models = [];
             HashSet<string> excelDuplicateCheck = [];
 
             try
             {
-                for (int row = 2; row <= rowCount; row++)
+                for (int row = 2; row <= rowCount + 1; row++)
                 {
                     string ruleName = worksheet.Cells[row, 1].Text.Trim();
                     string ruleDesc = worksheet.Cells[row, 2].Text.Trim();
                     string isActiveStr = worksheet.Cells[row, 3].Text.Trim();
 
                     // Excel-level duplicate prevention
-                    string excelKey = ruleName?.ToLower()!;
+                    string excelKey = $"{ruleName?.ToLower()}_{tenantId}";
                     if (excelDuplicateCheck.Contains(excelKey))
                     {
                         skipped++;
@@ -1879,7 +1514,7 @@ namespace EligibilityPlatform.Application.Services
 
                     var master = new EruleMaster
                     {
-                        EntityId = entityId,
+                        TenantId = tenantId,
                         EruleName = ruleName,
                         EruleDesc = ruleDesc,
                         IsActive = isActive,
@@ -1896,7 +1531,7 @@ namespace EligibilityPlatform.Application.Services
                 foreach (var model in models)
                 {
                     bool exists = await _uow.EruleMasterRepository.Query()
-                        .AnyAsync(x => x.EruleName == model.EruleName);
+                        .AnyAsync(x => x.TenantId == tenantId && x.EruleName == model.EruleName);
 
                     if (exists)
                     {
@@ -1911,22 +1546,14 @@ namespace EligibilityPlatform.Application.Services
                 await _uow.CompleteAsync();
                 UpdateImportCounts(rowCount, inserted);
 
-                // Final combined message
-                var messages = new List<string>();
-                if (inserted > 0)
-                    messages.Add($"{inserted} record{(inserted > 1 ? "s" : "")} inserted successfully");
-                if (skipped > 0)
-                    messages.Add($"{skipped} record{(skipped > 1 ? "s were" : " was")} skipped due to missing required fields");
-                if (duplicate > 0)
-                    messages.Add($"{duplicate} duplicate record{(duplicate > 1 ? "s" : "")} found");
-
-                return messages.Count > 0
-                    ? string.Join(". ", messages) + "."
-                    : "No new records to insert.";
+                // Builds result message based on import results
+                return $"{inserted} {GlobalcConstants.Created} " +
+                       $"{duplicate} duplicates skipped, " +
+                       $"{skipped} invalid rows skipped.";
             }
             catch (Exception ex)
             {
-                return "Error on ERuleMaster page: " + ex.Message;
+                return $"{GlobalcConstants.GeneralError} Error (ERuleMaster): {ex.Message}";
             }
         }
 
@@ -1936,126 +1563,11 @@ namespace EligibilityPlatform.Application.Services
         /// <param name="worksheet">The worksheet containing the rule data.</param>
         /// <param name="createdBy">The identifier of the user who initiated the import.</param>
         /// <returns>A task that represents the asynchronous operation, returning a summary message of the import process.</returns>
-        public async Task<string> ImportErule(ExcelWorksheet worksheet, string createdBy)
-        {
-            // Gets the number of rows in the worksheet
-            int rowCount = GetRowCount(worksheet);
 
-            // Initializes a list to store Erule models
-            var models = new List<EruleListModel>();
-
-            // Counter for skipped records
-            int skippedRecordsCount = 0;
-
-            // Counter for inserted records
-            int insertedRecordsCount = 0;
-
-            // Counter for duplicated records
-            int dublicatedRecordsCount = 0;
-
-            // Result message for the import operation
-            var resultMessage = "";
-
-            try
-            {
-                // Checks if the worksheet is empty
-                if (rowCount == 0 || rowCount == -1)
-                {
-                    // Returns message indicating empty worksheet
-                    return resultMessage = " Rule page = Uploaded File ERules sheets Is Empty";
-                }
-
-                // Reads data from the Excel file into models
-                for (int row = 2; row <= rowCount + 1; row++)
-                {
-                    // Gets Erule name from cell
-                    var EruleName = worksheet.Cells[row, 1].Text;
-
-                    // Gets Erule description from cell
-                    var EruleDesc = worksheet.Cells[row, 2].Text;
-
-                    // Gets expression shown from cell
-                    var ExpShown = worksheet.Cells[row, 9].Text;
-
-                    // Checks if required fields are empty
-                    if (string.IsNullOrEmpty(EruleName) || string.IsNullOrEmpty(EruleDesc) || string.IsNullOrEmpty(ExpShown))
-                    {
-                        // Increments skipped records counter
-                        skippedRecordsCount++;
-
-                        // Skips the record if any required field is missing
-                        continue;
-                    }
-
-                    // Creates a new Erule model
-                    var model = new EruleListModel
-                    {
-                        // Sets expression properties
-                        Expression = ExpShown,
-                        ExpShown = ExpShown,
-
-                        // Sets created by information
-                        CreatedBy = createdBy
-                    };
-
-                    // Adds model to the list
-                    models.Add(model);
-                }
-
-                // Processes each model for insertion
-                foreach (var model in models)
-                {
-                    // Sets creation timestamp
-                    model.CreatedByDateTime = DateTime.UtcNow;
-
-                    // Sets update timestamp
-                    model.UpdatedByDateTime = DateTime.UtcNow;
-
-                    // Maps and adds the model to repository
-                    _uow.EruleRepository.Add(_mapper.Map<Erule>(model));
-
-                    // Increments inserted records counter
-                    insertedRecordsCount++;
-                }
-
-                // Commits changes to database
-                await _uow.CompleteAsync();
-
-                // Updates import statistics
-                UpdateImportCounts(rowCount, insertedRecordsCount);
-
-                // Appends success message if records were inserted
-                if (insertedRecordsCount > 0)
-                {
-                    resultMessage = $" Rule page = {models.Count} Factor Inserted Successfully.";
-                }
-
-                // Appends skipped records message if any records were skipped
-                if (skippedRecordsCount > 0)
-                {
-                    resultMessage += $" Rule page = {skippedRecordsCount} records were not inserted because of missing required field.";
-                }
-
-                // Appends duplicate records message if any duplicates found
-                if (dublicatedRecordsCount > 0)
-                {
-                    resultMessage += $" Rule page = {dublicatedRecordsCount} record already exists.";
-                }
-            }
-            catch (Exception ex)
-            {
-                // Returns error message if exception occurs
-                resultMessage = "Error On Rule page = " + ex.Message;
-            }
-
-            // Returns the result message
-            return resultMessage;
-        }
-
-        public async Task<string> ImportECard(ExcelWorksheet worksheet, int entityId, string createdBy)
+        public async Task<string> ImportECard(ExcelWorksheet worksheet, string createdBy, int tenantId)
         {
             int rowCount = GetRowCount(worksheet);
-            var models = new List<EcardListModel>();
+            List<EcardListModel> models = [];
 
             int skippedRecordsCount = 0;
             int insertedRecordsCount = 0;
@@ -2107,7 +1619,7 @@ namespace EligibilityPlatform.Application.Services
 
                     models.Add(new EcardListModel
                     {
-                        EntityId = entityId,
+                        TenantId = tenantId,
                         EcardName = EcardName,
                         EcardDesc = EcardDesc,
                         Expshown = ExpressionShown,
@@ -2118,7 +1630,7 @@ namespace EligibilityPlatform.Application.Services
                 // Save models
                 foreach (var model in models)
                 {
-                    var finalExpression = await BuildExpressionFromShown(model.Expshown!, _uow);
+                    var finalExpression = await BuildExpressionFromShown(model.Expshown!, _uow, tenantId);
 
                     if (finalExpression == null)
                     {
@@ -2132,7 +1644,7 @@ namespace EligibilityPlatform.Application.Services
                     // Duplicate check
                     var exists = await _uow.EcardRepository.Query()
                         .AnyAsync(p =>
-                            p.EntityId == entityId &&
+                            p.TenantId == tenantId &&
                             p.EcardName == model.EcardName &&
                             p.EcardDesc == model.EcardDesc
                         );
@@ -2156,45 +1668,29 @@ namespace EligibilityPlatform.Application.Services
                 await _uow.CompleteAsync();
                 UpdateImportCounts(rowCount, insertedRecordsCount);
 
-                if (insertedRecordsCount > 0)
-                {
-                    resultMessage = $"E Card page = {insertedRecordsCount} Ecard Inserted Successfully.";
-                }
-
-                // Appends skipped records message if any records were skipped
-                if (skippedRecordsCount > 0)
-                {
-                    resultMessage += $"E Card page = {skippedRecordsCount} records were not inserted because of missing required field.";
-                }
-
-                // Appends duplicate records message if any duplicates found
-                if (duplicatedRecordsCount > 0)
-                {
-                    resultMessage += $"E Card page = {duplicatedRecordsCount} record already exists.";
-                }
-                //resultMessage =
-                //    $"E Card page = {insertedRecordsCount} Ecard Inserted Successfully." +
-                //    $"E Card page = {skippedRecordsCount} records were not inserted because of missing required field." +
-                //    $"E Card page = {duplicatedRecordsCount} record already exists.";
+                // Builds result message based on import results
+                resultMessage += $"{insertedRecordsCount} {GlobalcConstants.Created} " +
+                               $"{duplicatedRecordsCount} duplicates skipped, " +
+                               $"{skippedRecordsCount} invalid rows skipped.";
             }
             catch (Exception ex)
             {
-                resultMessage = "Error On E Card Page = " + ex.Message;
+                resultMessage = $"{GlobalcConstants.GeneralError} Error (E Card): {ex.Message}";
             }
 
             return resultMessage;
         }
-        private static async Task<string?> BuildExpressionFromShown(string exprShown, IUnitOfWork _uow)
+        private static async Task<string?> BuildExpressionFromShown(string exprShown, IUnitOfWork _uow, int tenantId)
         {
             if (string.IsNullOrWhiteSpace(exprShown))
                 return null;
 
-            // 1️⃣ Split tokens by AND / OR
+            // 1?? Split tokens by AND / OR
             var tokens = MyRegex3().Split(exprShown)
                               .Where(t => !string.IsNullOrWhiteSpace(t))
                               .ToList();
 
-            // 2️⃣ Extract rule names from tokens
+            // 2?? Extract rule names from tokens
             var ruleNames = tokens
                 .Where(t =>
                     !string.Equals(t, "AND", StringComparison.OrdinalIgnoreCase) &&
@@ -2206,22 +1702,21 @@ namespace EligibilityPlatform.Application.Services
             if (ruleNames.Count == 0)
                 return null;
 
-            // 3️⃣ First fetch matching EruleMaster rows
+            // 3?? First fetch matching EruleMaster rows
             var masterRules = await _uow.EruleMasterRepository.Query()
-                                .Where(m => ruleNames.Contains(m.EruleName))
+                                .Where(m => m.TenantId == tenantId && ruleNames.Contains(m.EruleName))
                                 .ToListAsync();
 
             if (masterRules.Count != ruleNames.Count)
                 return null;
 
-            var masterIds = masterRules.Select(x => x.Id).ToList();
-
-            // 4️⃣ Get related Erule rows (child rule table)
+            // 4?? Get related Erule rows (child rule table)
+            var masterIds = masterRules.Select(m => m.Id).ToList();
             var childRules = await _uow.EruleRepository.Query()
                                 .Where(r => masterIds.Contains(r.EruleMasterId))
                                 .ToListAsync();
 
-            // 5️⃣ Pick highest version child rule for each master rule
+            // 5?? Pick highest version child rule for each master rule
             var finalRuleMap = childRules
                 .GroupBy(r => r.EruleMasterId)
                 .ToDictionary(
@@ -2229,7 +1724,7 @@ namespace EligibilityPlatform.Application.Services
                     g => g.OrderByDescending(x => x.Version).First()
                 );
 
-            // 6️⃣ Build final expression using Erule.Id (NOT EruleMaster.Id)
+            // 6?? Build final expression using Erule.Id (NOT EruleMaster.Id)
             string finalExpr = "";
             string lastToken;
 
@@ -2268,290 +1763,11 @@ namespace EligibilityPlatform.Application.Services
         /// <param name="worksheet">The worksheet containing the ECard data.</param>
         /// <param name="createdBy">The identifier of the user who initiated the import.</param>
         /// <returns>A task that represents the asynchronous operation, returning a summary message of the import process.</returns>
-        public async Task<string> ImportECard(ExcelWorksheet worksheet, string createdBy)
-        {
-            // Gets the number of rows in the worksheet
-            int rowCount = GetRowCount(worksheet);
 
-            // Initializes a list to store Ecard models
-            var models = new List<EcardListModel>();
-
-            // Counter for skipped records
-            int skippedRecordsCount = 0;
-
-            // Counter for inserted records
-            int insertedRecordsCount = 0;
-
-            // Counter for duplicated records
-            int dublicatedRecordsCount = 0;
-
-            // Result message for the import operation
-            var resultMessage = "";
-
-            try
-            {
-                // Checks if the worksheet is empty
-                if (rowCount == 0 || rowCount == -1)
-                {
-                    // Returns message indicating empty worksheet
-                    return resultMessage = " E Card Page = Uploaded File ECards sheets Is Empty";
-                }
-
-                // Reads data from the Excel file into models
-                for (int row = 2; row <= rowCount + 1; row++)
-                {
-                    // Gets Ecard name from cell
-                    var EcardName = worksheet.Cells[row, 1].Text;
-
-                    // Gets Ecard description from cell
-                    var EcardDesc = worksheet.Cells[row, 2].Text;
-
-                    // Gets expression shown from cell
-                    var ExpShown = worksheet.Cells[row, 7].Text;
-
-                    // Checks if required fields are empty
-                    if (string.IsNullOrEmpty(EcardName) || string.IsNullOrEmpty(EcardDesc) || string.IsNullOrEmpty(ExpShown))
-                    {
-                        // Increments skipped records counter
-                        skippedRecordsCount++;
-
-                        // Skips the record if any required field is missing
-                        continue;
-                    }
-
-                    // Creates a new Ecard model
-                    var model = new EcardListModel
-                    {
-                        // Sets Ecard name
-                        EcardName = EcardName,
-
-                        // Sets Ecard description
-                        EcardDesc = EcardDesc,
-
-                        // Sets expression shown
-                        Expshown = ExpShown,
-
-                        // Sets created by information
-                        CreatedBy = createdBy
-                    };
-
-                    // Adds model to the list
-                    models.Add(model);
-                }
-
-                // Processes each model for insertion
-                foreach (var model in models)
-                {
-                    // Checks if entity already exists in database
-                    var existingEntity = await _uow.EcardRepository.Query().AnyAsync(p => p.EcardName == model.EcardName && p.EcardDesc == model.EcardDesc);
-
-                    // If entity exists, skip insertion
-                    if (existingEntity)
-                    {
-                        // Increments duplicate records counter
-                        dublicatedRecordsCount++;
-
-                        // Skips to next model
-                        continue;
-                    }
-
-                    // Sets creation timestamp
-                    model.CreatedByDateTime = DateTime.UtcNow;
-
-                    // Sets update timestamp
-                    model.UpdatedByDateTime = DateTime.UtcNow;
-
-                    // Maps and adds the model to repository
-                    _uow.EcardRepository.Add(_mapper.Map<Ecard>(model));
-
-                    // Increments inserted records counter
-                    insertedRecordsCount++;
-                }
-
-                // Commits changes to database
-                await _uow.CompleteAsync();
-
-                // Updates import statistics
-                UpdateImportCounts(rowCount, insertedRecordsCount);
-
-                // Appends success message if records were inserted
-                if (insertedRecordsCount > 0)
-                {
-                    resultMessage = $" E Card Page = {models.Count} New Eligibility Cards Inserted Successfully.";
-                }
-
-                // Appends skipped records message if any records were skipped
-                if (skippedRecordsCount > 0)
-                {
-                    resultMessage += $" E Card Page = {skippedRecordsCount} records were not inserted because of missing required field.";
-                }
-
-                // Appends duplicate records message if any duplicates found
-                if (dublicatedRecordsCount > 0)
-                {
-                    resultMessage += $" E Card Page = {dublicatedRecordsCount} record already exists.";
-                }
-            }
-            catch (Exception ex)
-            {
-                // Returns error message if exception occurs
-                resultMessage = "Error On E Card Page = " + ex.Message;
-            }
-
-            // Returns the result message
-            return resultMessage;
-        }
-
-        /// <summary>
-        /// Imports PCard data from an Excel worksheet.
-        /// </summary>
-        /// <param name="worksheet">The worksheet containing the PCard data.</param>
-        /// <param name="createdBy">The identifier of the user who initiated the import.</param>
-        /// <returns>A task that represents the asynchronous operation, returning a summary message of the import process.</returns>
-        public async Task<string> ImportPCards(ExcelWorksheet worksheet, string createdBy)
-        {
-            // Gets the number of rows in the worksheet
-            int rowCount = GetRowCount(worksheet);
-
-            // Initializes a list to store Pcard models
-            var models = new List<PcardListModel>();
-
-            // Counter for skipped records
-            int skippedRecordsCount = 0;
-
-            // Counter for inserted records
-            int insertedRecordsCount = 0;
-
-            // Counter for duplicated records
-            int dublicatedRecordsCount = 0;
-
-            // Result message for the import operation
-            var resultMessage = "";
-
-            try
-            {
-                // Checks if the worksheet is empty
-                if (rowCount == 0 || rowCount == -1)
-                {
-                    // Returns message indicating empty worksheet
-                    return resultMessage = " P Card Page = Uploaded File PCards sheets Is Empty";
-                }
-
-                // Reads data from the Excel file into models
-                for (int row = 2; row <= rowCount + 1; row++)
-                {
-                    // Gets Pcard name from cell
-                    var PcardName = worksheet.Cells[row, 1].Text;
-
-                    // Gets Pcard description from cell
-                    var PcardDesc = worksheet.Cells[row, 2].Text;
-
-                    // Gets product ID from cell
-                    var ProductId = worksheet.Cells[row, 4].Text;
-
-                    // Gets expression shown from cell
-                    var Expshown = worksheet.Cells[row, 9].Text;
-
-                    // Checks if required fields are empty or invalid
-                    if (string.IsNullOrEmpty(PcardName) || string.IsNullOrEmpty(PcardDesc) || string.IsNullOrEmpty(Expshown) || !int.TryParse(ProductId, out _))
-                    {
-                        // Increments skipped records counter
-                        skippedRecordsCount++;
-
-                        // Skips the record if any required field is missing
-                        continue;
-                    }
-
-                    // Creates a new Pcard model
-                    var model = new PcardListModel
-                    {
-                        // Sets Pcard name
-                        PcardName = PcardName,
-
-                        // Sets Pcard description
-                        PcardDesc = PcardDesc,
-
-                        // Sets expression shown
-                        Expshown = Expshown,
-
-                        // Sets created by information
-                        CreatedBy = createdBy,
-
-                        // Parses and sets product ID
-                        ProductId = int.TryParse(ProductId, out int productId) ? productId : 0,
-                    };
-
-                    // Adds model to the list
-                    models.Add(model);
-                }
-
-                // Processes each model for insertion
-                foreach (var model in models)
-                {
-                    // Checks if entity already exists in database
-                    var existingEntity = await _uow.PcardRepository.Query().AnyAsync(p => p.PcardName == model.PcardName && p.PcardDesc == model.PcardDesc && p.ProductId == model.ProductId);
-
-                    // If entity exists, skip insertion
-                    if (existingEntity)
-                    {
-                        // Increments duplicate records counter
-                        dublicatedRecordsCount++;
-
-                        // Skips to next model
-                        continue;
-                    }
-
-                    // Sets creation timestamp
-                    model.CreatedByDateTime = DateTime.UtcNow;
-
-                    // Sets update timestamp
-                    model.UpdatedByDateTime = DateTime.UtcNow;
-
-                    // Maps and adds the model to repository
-                    _uow.PcardRepository.Add(_mapper.Map<Pcard>(model));
-
-                    // Increments inserted records counter
-                    insertedRecordsCount++;
-                }
-
-                // Commits changes to database
-                await _uow.CompleteAsync();
-
-                // Updates import statistics
-                UpdateImportCounts(rowCount, insertedRecordsCount);
-
-                // Appends success message if records were inserted
-                if (insertedRecordsCount > 0)
-                {
-                    resultMessage = $" P Card Page = {models.Count} Product Card Inserted Successfully.";
-                }
-
-                // Appends skipped records message if any records were skipped
-                if (skippedRecordsCount > 0)
-                {
-                    resultMessage += $" P Card Page = {skippedRecordsCount} records were not inserted because of missing required field.";
-                }
-
-                // Appends duplicate records message if any duplicates found
-                if (dublicatedRecordsCount > 0)
-                {
-                    resultMessage += $" P Card Page = {dublicatedRecordsCount} record already exists.";
-                }
-            }
-            catch (Exception ex)
-            {
-                // Returns error message if exception occurs
-                resultMessage = "Error On P Card Page = " + ex.Message;
-            }
-
-            // Returns the result message
-            return resultMessage;
-        }
-
-        public async Task<string> ImportPCard(ExcelWorksheet worksheet, int entityId, string createdBy)
+        public async Task<string> ImportPCard(ExcelWorksheet worksheet, string createdBy, int tenantId)
         {
             int rowCount = GetRowCount(worksheet);
-            var models = new List<PcardListModel>();
+            List<PcardListModel> models = [];
 
             int skippedRecordsCount = 0;
             int insertedRecordsCount = 0;
@@ -2560,10 +1776,10 @@ namespace EligibilityPlatform.Application.Services
             string resultMessage = "";
             string[] requiredHeaders =
             [
-                "StreamCardName*",
-        "StreamCardDescription*",
-        "StreamName*",
-        "StreamId*",
+                "ProductCardName*",
+        "ProductCardDescription*",
+        "ProductName*",
+        "ProductId*",
         "ExpressionShown*"
             ];
 
@@ -2587,7 +1803,7 @@ namespace EligibilityPlatform.Application.Services
             try
             {
                 if (rowCount <= 0)
-                    return "Stream Card Page = Uploaded File PCards sheet is empty.";
+                    return "Product Card Page = Uploaded File ProductCards sheet is empty.";
 
                 // Read rows
                 for (int row = 2; row <= rowCount + 1; row++)
@@ -2619,13 +1835,13 @@ namespace EligibilityPlatform.Application.Services
 
                     // Check product exists
                     var product = await _uow.ProductRepository.Query()
-    .Where(p => p.ProductName != null &&
-                p.ProductName.ToLower() == ProductName.ToLower())
-    .FirstOrDefaultAsync();
+                        .Where(p => p.TenantId == tenantId && p.ProductName != null &&
+                                    p.ProductName == ProductName)
+                        .FirstOrDefaultAsync();
                     if (product == null)
                     {
                         skippedRecordsCount++;
-                        resultMessage += $"Provide correct Stream name '{ProductName}' for PCard '{PcardName}'. ";
+                        resultMessage += $"Provide correct product name '{ProductName}' for Product Card '{PcardName}'. ";
                         continue;
                     }
 
@@ -2633,7 +1849,7 @@ namespace EligibilityPlatform.Application.Services
                     var alreadyExist = _uow.PcardRepository.Query().Any(p => p.ProductId == productId);
                     if (alreadyExist)
                     {
-                        resultMessage += $"Stream '{ProductName}' for Stream Card '{PcardName}' is already associated with another Stream Card. ";
+                        resultMessage += $"Product '{ProductName}' for Product Card '{PcardName}' is already associated with another Product Card. ";
                         continue;
                     }
 
@@ -2646,7 +1862,7 @@ namespace EligibilityPlatform.Application.Services
                         CreatedBy = createdBy,
                         UpdatedBy = createdBy,
                         ProductId = productId,
-                        EntityId = entityId
+                        TenantId = tenantId
                     };
 
                     models.Add(model);
@@ -2656,12 +1872,12 @@ namespace EligibilityPlatform.Application.Services
                 foreach (var model in models)
                 {
                     // Build final expression similar to ECard
-                    var finalExpression = await BuildPCardExpressionFromShown(model.Expshown!, _uow);
+                    var finalExpression = await BuildPCardExpressionFromShown(model.Expshown!, _uow, tenantId);
 
                     if (finalExpression == null)
                     {
                         skippedRecordsCount++;
-                        resultMessage += $"Invalid ExpressionShown for Stream Card '{model.PcardName}'. Please check expression. ";
+                        resultMessage += $"Invalid ExpressionShown for Product Card '{model.PcardName}'. Please check expression. ";
                         continue;
                     }
 
@@ -2670,7 +1886,7 @@ namespace EligibilityPlatform.Application.Services
                     // Duplicate check
                     var exists = await _uow.PcardRepository.Query()
                         .AnyAsync(p =>
-                            p.EntityId == model.EntityId &&
+                            p.TenantId == model.TenantId &&
                             p.PcardName == model.PcardName &&
                             p.PcardDesc == model.PcardDesc &&
                             p.ProductId == model.ProductId);
@@ -2694,35 +1910,30 @@ namespace EligibilityPlatform.Application.Services
                 await _uow.CompleteAsync();
                 UpdateImportCounts(rowCount, insertedRecordsCount);
 
-                // Messages
-                if (insertedRecordsCount > 0)
-                    resultMessage += $" Stream Card Page = {insertedRecordsCount} Stream Card(s) inserted successfully.";
-
-                if (skippedRecordsCount > 0)
-                    resultMessage += $" Stream Card Page = {skippedRecordsCount} record(s) skipped due to missing/invalid data or expression.";
-
-                if (duplicatedRecordsCount > 0)
-                    resultMessage += $" Stream Card Page = {duplicatedRecordsCount} record(s) already exist.";
+                // Builds result message based on import results
+                resultMessage += $"{insertedRecordsCount} {GlobalcConstants.Created} " +
+                               $"{duplicatedRecordsCount} duplicates skipped, " +
+                               $"{skippedRecordsCount} invalid rows skipped.";
             }
             catch (Exception ex)
             {
-                resultMessage = "Error On Stream Card Page = " + ex.Message;
+                resultMessage = $"{GlobalcConstants.GeneralError} Error (Product Card): {ex.Message}";
             }
 
             return resultMessage;
         }
 
-        private static async Task<string?> BuildPCardExpressionFromShown(string exprShown, IUnitOfWork _uow)
+        private static async Task<string?> BuildPCardExpressionFromShown(string exprShown, IUnitOfWork _uow, int tenantId)
         {
             if (string.IsNullOrWhiteSpace(exprShown))
                 return null;
 
-            // 1️⃣ Split tokens by AND / OR
+            // 1?? Split tokens by AND / OR
             var tokens = MyRegex3().Split(exprShown)
                             .Where(t => !string.IsNullOrWhiteSpace(t))
                             .ToList();
 
-            // 2️⃣ Extract ECard names from tokens
+            // 2?? Extract ECard names from tokens
             var ecardNames = tokens
                 .Where(t => !string.Equals(t, "AND", StringComparison.OrdinalIgnoreCase) &&
                             !string.Equals(t, "OR", StringComparison.OrdinalIgnoreCase))
@@ -2733,18 +1944,18 @@ namespace EligibilityPlatform.Application.Services
             if (ecardNames.Count == 0)
                 return null;
 
-            // 3️⃣ Fetch matching ECard rows
+            // 3?? Fetch matching ECard rows
             var ecardList = await _uow.EcardRepository.Query()
-                                  .Where(e => ecardNames.Contains(e.EcardName))
+                                  .Where(e => e.TenantId == tenantId && ecardNames.Contains(e.EcardName))
                                   .ToListAsync();
 
             if (ecardList.Count != ecardNames.Count)
                 return null; // Some ECard names are invalid
 
-            // 4️⃣ Build a map of ECard name -> Id
+            // 4?? Build a map of ECard name -> Id
             var ecardMap = ecardList.ToDictionary(e => e.EcardName, e => e.EcardId);
 
-            // 5️⃣ Build final expression using ECard.Id
+            // 5?? Build final expression using ECard.Id
             string finalExpr = "";
 
             foreach (var t in tokens)
@@ -2775,6 +1986,9 @@ namespace EligibilityPlatform.Application.Services
         /// <returns>The number of data rows in the worksheet.</returns>
         static int GetRowCount(ExcelWorksheet worksheet)
         {
+            if (worksheet == null || worksheet.Dimension == null)
+                return 0;
+
             // Gets the last row number in the worksheet
             int lastRow = worksheet.Dimension.End.Row;
 
@@ -2804,46 +2018,86 @@ namespace EligibilityPlatform.Application.Services
         /// <summary>
         /// Downloads an Excel template for bulk import.
         /// </summary>
-        /// <param name="entityId">The entity ID for which to generate the template.</param>
+        /// <param name="tenantId">The entity ID for which to generate the template.</param>
         /// <param name="selectedList">The selected list type.</param>
         /// <returns>A byte array containing the template file.</returns>
-        public async Task<byte[]> DownloadTemplate(int entityId, string selectedList)
+        public async Task<byte[]> DownloadTemplate(int tenantId, string selectedList)
         {
-            // Retrieves all countries from service
-            List<CountryModel> countries = _countryService.GetAll();
+            // Pre-initialize repositories to avoid constructor DB queries during active readers.
+            _ = _uow.ManagedListRepository;
+            _ = _uow.ParameterRepository;
+            _ = _uow.ConditionRepository;
+            _ = _uow.FactorRepository;
+            _ = _uow.DataTypeRepository;
+            _ = _uow.CategoryRepository;
+            _ = _uow.EruleRepository;
+            _ = _uow.EcardRepository;
+            _ = _uow.ProductRepository;
+            _ = _uow.EntityRepository;
 
-            // Retrieves all cities from service, ordered by country ID
-            List<CityModel> cities = [.. _cityService.GetAll().OrderBy(x => x.CountryId)];
+            bool isAll = selectedList == "All";
+            bool needLists = isAll || selectedList == "Lists";
+            bool needListItem = isAll || selectedList == "ListItem";
+            bool needParameter = isAll || selectedList == "Parameter";
+            bool needFactors = isAll || selectedList == "Factors";
+            bool needCategory = isAll || selectedList == "Category";
+            bool needproduct = isAll || selectedList == "Product";
+            bool needDetails = isAll || selectedList == "Details";
+            bool needErules = isAll || selectedList == "ERules";
+            bool needEcards = isAll || selectedList == "ECards";
+            bool needproductcards = isAll || selectedList == "ProductCards";
 
-            // Retrieves all entities from service
-            List<EntityModel> entities = _entityService.GetAll();
+            List<ManagedListGetModel> listItem = [];
+            List<ParameterListModel> parameters = [];
+            List<ConditionModel> conditions = [];
+            List<FactorListModel> factors = [];
+            List<DataTypeModel> dataTypes = [];
+            List<CategoryListModel> categories = [];
+            List<EruleListModel> erule = [];
+            List<EcardListModel> ecard = [];
+            List<ProductListModel> product = [];
 
-            // Retrieves all erules for the specified entity
-            List<EruleListModel> erule = _eruleService.GetAll(entityId);
+            if (needListItem || needFactors)
+            {
+                listItem = await _managedListService.GetAll(tenantId);
+            }
+            if (needParameter || needFactors || needDetails)
+            {
+                parameters = await _parameterService.GetAll(tenantId);
+            }
+            if (needParameter || needFactors)
+            {
+                conditions = _conditionService.GetAll();
+            }
+            if (needFactors || needDetails)
+            {
+                factors = await _factorService.GetAll(tenantId);
+            }
+            if (needParameter)
+            {
+                dataTypes = _dataTypeService.GetAll();
+            }
+            if (needCategory || needproduct)
+            {
+                categories = await _categoryService.GetAll(tenantId);
+            }
+            if (needErules || needEcards)
+            {
+                erule = await _eruleService.GetAll(tenantId);
+            }
+            if (needEcards || needproductcards)
+            {
+                ecard = await _ecardService.GetAll(tenantId);
+            }
+            if (needDetails || needproductcards)
+            {
+                product = await _productService.GetAll(tenantId);
+            }
 
-            // Retrieves all parameters for the specified entity
-            List<ParameterListModel> parameters = _parameterService.GetAll(entityId);
-
-            // Retrieves all conditions from service
-            List<ConditionModel> conditions = _conditionService.GetAll();
-
-            // Retrieves all factors for the specified entity
-            List<FactorListModel> factors = _factorService.GetAll(entityId);
-
-            // Retrieves all managed list items for the specified entity
-            List<ManagedListGetModel> listItem = _managedListService.GetAll(entityId);
-
-            // Retrieves all data types from service
-            List<DataTypeModel> dataTypes = _dataTypeService.GetAll();
-
-            // Retrieves all ecards for the specified entity
-            List<EcardListModel> ecard = _ecardService.GetAll(entityId);
-
-            // Retrieves all products for the specified entity
-            List<ProductListModel> product = _productService.GetAll(entityId);
-
-            // Retrieves all categories for the specified entity
-            List<CategoryListModel> categories = _categoryService.GetAll(entityId);
+            // Retrieves current tenant entity (for dropdowns that depend on EntityName/TenantId)
+            List<Entity> entities = await _uow.EntityRepository.Query()
+                .Where(e => e.EntityId == tenantId)
+                .ToListAsync();
 
             // Sets EPPlus license context
             ExcelPackage.LicenseContext = LicenseContext.NonCommercial;
@@ -2855,16 +2109,7 @@ namespace EligibilityPlatform.Application.Services
             package.Workbook.CreateVBAProject();
 
             // Only add pages based on selectedList
-            if (selectedList == "All" || selectedList == "Entities")
-            {
-                // Adds Entities worksheet
-                var sheet1 = package.Workbook.Worksheets.Add("Entities");
-
-                // Populates Entities template
-                EntityTemplate(sheet1, countries, cities, entities);
-            }
-
-            if (selectedList == "All" || selectedList == "Lists")
+            if (needLists)
             {
                 // Adds Lists worksheet
                 var sheet2 = package.Workbook.Worksheets.Add("Lists");
@@ -2873,7 +2118,7 @@ namespace EligibilityPlatform.Application.Services
                 ListsTemplate(sheet2);
             }
 
-            if (selectedList == "All" || selectedList == "ListItem")
+            if (needListItem)
             {
                 // Adds ListItem worksheet
                 var sheet3 = package.Workbook.Worksheets.Add("ListItem");
@@ -2884,16 +2129,16 @@ namespace EligibilityPlatform.Application.Services
 
 
 
-            if (selectedList == "All" || selectedList == "Parameter")
+            if (needParameter)
             {
                 // Adds Product-Parameter worksheet
                 var sheet5 = package.Workbook.Worksheets.Add("Parameter");
 
                 // Populates Product Parameter template
-                ProductParameterTemplate(sheet5, dataTypes, conditions, entities);
+                ProductParameterTemplate(sheet5, dataTypes, conditions/*, entities*/);
             }
 
-            if (selectedList == "All" || selectedList == "Factors")
+            if (needFactors)
             {
                 // Adds Factors worksheet
                 var sheet6 = package.Workbook.Worksheets.Add("Factors");
@@ -2902,7 +2147,7 @@ namespace EligibilityPlatform.Application.Services
                 FactorTemplate(sheet6, parameters, conditions, listItem);
             }
 
-            if (selectedList == "All" || selectedList == "Category")
+            if (needCategory)
             {
                 // Adds Category worksheet
                 var sheet7 = package.Workbook.Worksheets.Add("Category");
@@ -2911,25 +2156,25 @@ namespace EligibilityPlatform.Application.Services
                 CategoryTemplate(sheet7, entities);
             }
 
-            if (selectedList == "All" || selectedList == "Stream")
+            if (needproduct)
             {
                 // Adds Info worksheet
-                var sheet8 = package.Workbook.Worksheets.Add("Stream");
+                var sheet8 = package.Workbook.Worksheets.Add("Product");
 
                 // Populates Info template
                 InfoTemplate(sheet8, entities, categories);
             }
 
-            //if (selectedList == "All" || selectedList == "Details")
-            //{
-            //    // Adds Details worksheet
-            //    var sheet9 = package.Workbook.Worksheets.Add("Details");
+            if (needDetails)
+            {
+                // Adds Details worksheet
+                var sheet9 = package.Workbook.Worksheets.Add("Details");
 
-            //    // Populates Details template
-            //    DetailsTemplate(sheet9, product, entities, parameters, factors);
-            //}
+                // Populates Details template
+                DetailsTemplate(sheet9, product, entities, parameters, factors);
+            }
 
-            if (selectedList == "All" || selectedList == "ERules")
+            if (needErules)
             {
                 // Adds ERules worksheet
                 var sheet10 = package.Workbook.Worksheets.Add("ERules");
@@ -2938,7 +2183,7 @@ namespace EligibilityPlatform.Application.Services
                 EruleMasterRulesTemplate(sheet10);
             }
 
-            if (selectedList == "All" || selectedList == "ECards")
+            if (needEcards)
             {
                 // Adds ECards worksheet
                 var sheet11 = package.Workbook.Worksheets.Add("ECards");
@@ -2947,10 +2192,10 @@ namespace EligibilityPlatform.Application.Services
                 ECardsTemplates(sheet11, erule);
             }
 
-            if (selectedList == "All" || selectedList == "StreamCards")
+            if (needproductcards)
             {
                 // Adds PCards worksheet
-                var sheet12 = package.Workbook.Worksheets.Add("StreamCards");
+                var sheet12 = package.Workbook.Worksheets.Add("ProductCards");
 
                 // Populates PCard template
                 PCardsTemplates(sheet12, ecard, product);
@@ -2974,7 +2219,7 @@ namespace EligibilityPlatform.Application.Services
         /// <param name="countries">List of countries.</param>
         /// <param name="cities">List of cities.</param>
         /// <param name="entities">List of entities.</param>
-        public static void EntityTemplate(ExcelWorksheet sheet1, List<CountryModel> countries, List<CityModel> cities, List<EntityModel> entities)
+        public static void EntityTemplate(ExcelWorksheet sheet1, List<CountryModel> countries, List<CityModel> cities/*, List<EntityModel> entities*/)
         {
             // Sanitizes country names for use as range names
             foreach (var country in countries)
@@ -2999,7 +2244,7 @@ namespace EligibilityPlatform.Application.Services
         "Address*",
         "IsChild",
         "ParentEntity",
-        "ParentEntityId",
+        "ParentTenantId",
         "Code*",
         "Field Description"
             ];
@@ -3018,7 +2263,7 @@ namespace EligibilityPlatform.Application.Services
             sheet1.Cells[1, 18].Value = "CityCountryIdValue";
             sheet1.Cells[1, 20].Value = "IsChildValue";
             sheet1.Cells[1, 22].Value = "ParentEntityName";
-            sheet1.Cells[1, 23].Value = "ParentEntityId";
+            sheet1.Cells[1, 23].Value = "ParentTenantId";
 
             // IsChild dropdown values
             string[] IsChildOptions = ["True", "False"];
@@ -3038,8 +2283,8 @@ namespace EligibilityPlatform.Application.Services
             PopulateColumn(sheet1, [.. cities.Select(e => e.CityName ?? "".ToString())], 16);
             PopulateColumn(sheet1, [.. cities.Select(e => e.CityId.ToString())], 17);
             PopulateColumn(sheet1, [.. cities.Select(e => e.CountryId.ToString() ?? "")], 18);
-            PopulateColumn(sheet1, [.. entities.Select(e => e.EntityName ?? "".ToString())], 22);
-            PopulateColumn(sheet1, [.. entities.Select(e => e.EntityId.ToString())], 23);
+            //PopulateColumn(sheet1, [.. entities.Select(e => e.EntityName ?? "".ToString())], 22);
+            //PopulateColumn(sheet1, [.. entities.Select(e => e.TenantId.ToString())], 23);
 
             ApplyDropdown(sheet1, "CountryNameRange", "B", 13, 100);
 
@@ -3047,16 +2292,16 @@ namespace EligibilityPlatform.Application.Services
 
             ApplyDropdown(sheet1, "IsChildRange", "G", 20, 100);
 
-            PopulateColumn(sheet1, [.. entities.Select(e => e.EntityName ?? "".ToString())], 22);
+            //PopulateColumn(sheet1, [.. entities.Select(e => e.EntityName ?? "".ToString())], 22);
 
-            sheet1.Workbook.Names.Add("ParentEntityRange", sheet1.Cells[2, 22, entities.Count + 1, 22]);
+            //sheet1.Workbook.Names.Add("ParentEntityRange", sheet1.Cells[2, 22, entities.Count + 1, 22]);
 
             AddFormula(sheet1, "C", "B", 13, 14, countries.Count);
 
             ApplyParamValueDropdown(sheet1, cities);
 
             AddFormula(sheet1, "E", "D", 16, 17, cities.Count);
-            AddFormula(sheet1, "I", "H", 22, 23, entities.Count);
+            //AddFormula(sheet1, "I", "H", 22, 23, entities.Count);
         }
 
         /// <summary>
@@ -3086,11 +2331,11 @@ namespace EligibilityPlatform.Application.Services
 
             // Sets up reference columns for data validation
             //sheet2.Cells[1, 10].Value = "EntityName";
-            //sheet2.Cells[1, 11].Value = "EntityId";
+            //sheet2.Cells[1, 11].Value = "TenantId";
 
             // Populates reference columns with data
             //PopulateColumn(sheet2, [.. entities.Select(e => e.EntityName ?? "")], 10);
-            //PopulateColumn(sheet2, [.. entities.Select(e => e.EntityId.ToString())], 11);
+            //PopulateColumn(sheet2, [.. entities.Select(e => e.TenantId.ToString())], 11);
 
             // Applies dropdown validation to EntityName column
 
@@ -3136,12 +2381,12 @@ namespace EligibilityPlatform.Application.Services
         /// <param name="conditions">List of conditions.</param>
         /// <param name="entities">List of entities.</param>
 
-        public void CustomerParameterTemplate(ExcelWorksheet sheet4, List<DataTypeModel> dataTypes, List<ConditionModel> conditions, List<EntityModel> entities)
+        public void CustomerParameterTemplate(ExcelWorksheet sheet4, List<DataTypeModel> dataTypes, List<ConditionModel> conditions/*, List<EntityModel> entities*/)
         {
             // Sanitize DataType names
             dataTypes.ForEach(dataType => dataType.DataTypeName = SanitizeRangeName(dataType.DataTypeName ?? ""));
 
-            string[] headers = ["ParameterName*", "ParameterType*", "ParameterTypeId*", "Factor*", "FactorOrder*", "FactorOrderId*", "Conditions*", "ConditionsId*", "Entity", "EntityIds", "Field Description"];
+            string[] headers = ["ParameterName*", "ParameterType*", "ParameterTypeId*", "Factor*", "FactorOrder*", "FactorOrderId*", "Conditions*", "ConditionsId*", "Entity", "TenantIds", "Field Description"];
             for (int i = 0; i < headers.Length; i++)
             {
                 sheet4.Cells[1, i + 1].Value = headers[i];
@@ -3153,7 +2398,7 @@ namespace EligibilityPlatform.Application.Services
             sheet4.Cells[1, 19].Value = "ConditionValue";
             sheet4.Cells[1, 20].Value = "ConditionId";
             sheet4.Cells[1, 22].Value = "EntityName";
-            sheet4.Cells[1, 23].Value = "EntityId";
+            sheet4.Cells[1, 23].Value = "TenantId";
             sheet4.Cells[1, 24].Value = "FactorOptions";
             sheet4.Cells[1, 25].Value = "FactorOrderValues";
 
@@ -3197,8 +2442,8 @@ namespace EligibilityPlatform.Application.Services
             PopulateColumn(sheet4, [.. dataTypes.Select(d => d.DataTypeId.ToString())], 17);
             PopulateColumn(sheet4, [.. conditions.Select(c => c.ConditionValue ?? "")], 19);
             PopulateColumn(sheet4, [.. conditions.Select(c => c.ConditionId.ToString())], 20);
-            PopulateColumn(sheet4, [.. entities.Select(e => e.EntityName ?? "")], 22);
-            PopulateColumn(sheet4, [.. entities.Select(e => e.EntityId.ToString())], 23);
+            //PopulateColumn(sheet4, [.. entities.Select(e => e.EntityName ?? "")], 22);
+            //PopulateColumn(sheet4, [.. entities.Select(e => e.TenantId.ToString())], 23);
 
             // Apply dropdown validations
             ApplyDropdown(sheet4, "DataTypeNameRange", "B", 16, 100);
@@ -3221,7 +2466,7 @@ namespace EligibilityPlatform.Application.Services
             sheet4.Column(3).Hidden = true;  // ParameterTypeId
             sheet4.Column(6).Hidden = true;  // FactorOrderId
             sheet4.Column(8).Hidden = true;  // ConditionsId
-            sheet4.Column(10).Hidden = true; // EntityIds
+            sheet4.Column(10).Hidden = true; // TenantIds
         }
         /// <summary>
         /// Populates the product parameter template worksheet.
@@ -3231,7 +2476,7 @@ namespace EligibilityPlatform.Application.Services
         /// <param name="conditions">List of conditions.</param>
         /// <param name="entities">List of entities.</param>
 
-        public void ProductParameterTemplate(ExcelWorksheet sheet5, List<DataTypeModel> dataTypes, List<ConditionModel> conditions, List<EntityModel> entities)
+        public void ProductParameterTemplate(ExcelWorksheet sheet5, List<DataTypeModel> dataTypes, List<ConditionModel> conditions /*List<EntityModel> entities*/)
         {
             // Sanitize DataType names
             dataTypes.ForEach(dataType => dataType.DataTypeName = SanitizeRangeName(dataType.DataTypeName ?? ""));
@@ -3248,7 +2493,7 @@ namespace EligibilityPlatform.Application.Services
             sheet5.Cells[1, 19].Value = "ConditionValue";
             sheet5.Cells[1, 20].Value = "ConditionId";
             sheet5.Cells[1, 22].Value = "EntityName";
-            sheet5.Cells[1, 23].Value = "EntityId";
+            sheet5.Cells[1, 23].Value = "TenantId";
             sheet5.Cells[1, 24].Value = "FactorOptions";
             sheet5.Cells[1, 25].Value = "FactorOrderValues";
 
@@ -3271,8 +2516,8 @@ namespace EligibilityPlatform.Application.Services
             PopulateColumn(sheet5, [.. dataTypes.Select(d => d.DataTypeId.ToString())], 17);
             PopulateColumn(sheet5, [.. conditions.Select(c => c.ConditionValue ?? "")], 19);
             PopulateColumn(sheet5, [.. conditions.Select(c => c.ConditionId.ToString())], 20);
-            PopulateColumn(sheet5, [.. entities.Select(e => e.EntityName ?? "")], 22);
-            PopulateColumn(sheet5, [.. entities.Select(e => e.EntityId.ToString())], 23);
+            //PopulateColumn(sheet5, [.. entities.Select(e => e.EntityName ?? "")], 22);
+            //PopulateColumn(sheet5, [.. entities.Select(e => e.TenantId.ToString())], 23);
 
             // Apply dropdown validations
             ApplyDropdown(sheet5, "DataTypeNameRange", "B", 16, 100);
@@ -3296,7 +2541,7 @@ namespace EligibilityPlatform.Application.Services
             //sheet5.Column(3).Hidden = true;  // ParameterTypeId
             //sheet5.Column(6).Hidden = true;  // FactorOrderId
             //sheet5.Column(8).Hidden = true;  // ConditionsId
-            //sheet5.Column(10).Hidden = true; // EntityIds
+            //sheet5.Column(10).Hidden = true; // TenantIds
         }
         /// <summary>
         /// Populates the factor template worksheet.
@@ -3329,7 +2574,7 @@ namespace EligibilityPlatform.Application.Services
             // Adds internal reference column headers
             sheet6.Cells[1, 11].Value = "ParameterName";
             sheet6.Cells[1, 12].Value = "ParameterId";
-            sheet6.Cells[1, 13].Value = "EntityId";
+            sheet6.Cells[1, 13].Value = "TenantId";
             sheet6.Cells[1, 14].Value = "ConditionValue";
             sheet6.Cells[1, 15].Value = "ConditionId";
             sheet6.Cells[1, 17].Value = "ListName";
@@ -3337,7 +2582,7 @@ namespace EligibilityPlatform.Application.Services
             // Populates internal reference columns
             PopulateColumn(sheet6, [.. parameter.Select(d => d.ParameterName ?? "")], 11);
             PopulateColumn(sheet6, [.. parameter.Select(d => d.ParameterId.ToString())], 12);
-            PopulateColumn(sheet6, [.. parameter.Select(d => d.EntityId?.ToString() ?? "")], 13);
+            PopulateColumn(sheet6, [.. parameter.Select(d => d.TenantId.ToString() ?? "")], 13);
             PopulateColumn(sheet6, [.. conditionsList.Select(c => c.ConditionValue ?? "")], 14);
             PopulateColumn(sheet6, [.. conditionsList.Select(c => c.ConditionId.ToString())], 15);
             PopulateColumn(sheet6, [.. managedList.Select(c => c.ListName ?? "")], 17);
@@ -3364,9 +2609,9 @@ namespace EligibilityPlatform.Application.Services
         /// <param name="sheet7">The worksheet to populate.</param>
         /// <param name="entities">List of entities.</param>
 
-        public void CategoryTemplate(ExcelWorksheet sheet7, List<EntityModel> entities)
+        public void CategoryTemplate(ExcelWorksheet sheet7, List<Entity> entities)
         {
-            string[] headers = ["CategoryName*", "CatDescription*", "EntityName*", "EntityId*", "Field Description"];
+            string[] headers = ["CategoryName*", "CatDescription*", "EntityName*", "TenantId*", "Field Description"];
             for (int i = 0; i < headers.Length; i++)
             {
                 sheet7.Cells[1, i + 1].Value = headers[i];
@@ -3378,7 +2623,7 @@ namespace EligibilityPlatform.Application.Services
             sheet7.Cells[2, 5].Style.Font.Color.SetColor(Color.Red); // Make text red for visibility
 
             sheet7.Cells[1, 10].Value = "EntityName";
-            sheet7.Cells[1, 11].Value = "EntityId";
+            sheet7.Cells[1, 11].Value = "TenantId";
 
             PopulateColumn(sheet7, [.. entities.Select(e => e.EntityName ?? "")], 10);
             PopulateColumn(sheet7, [.. entities.Select(e => e.EntityId.ToString())], 11);
@@ -3395,10 +2640,10 @@ namespace EligibilityPlatform.Application.Services
         /// <param name="sheet8">The worksheet to populate.</param>
         /// <param name="entities">List of entities to populate the entity dropdowns.</param>
         /// <param name="categories">List of categories to populate the category dropdowns.</param>
-        public void InfoTemplate(ExcelWorksheet sheet8, List<EntityModel> entities, List<CategoryListModel> categories)
+        public void InfoTemplate(ExcelWorksheet sheet8, List<Entity> entities, List<CategoryListModel> categories)
         {
             // Defines the column headers for the product information template.
-            string[] headers = ["Code*", "StreamName*", "Category*", "CategoryId*", "Entity*", "EntityId*", "StreamImage", "Narrative", "Description"];
+            string[] headers = ["Code*", "ProductName*", "Category*", "CategoryId*", "Entity*", "TenantId*", "ProductImage", "Narrative", "Description"];
 
             // Populates the header row with the defined column names.
             for (int i = 0; i < headers.Length; i++)
@@ -3418,7 +2663,7 @@ namespace EligibilityPlatform.Application.Services
 
             // Creates hidden reference columns for Entity data validation.
             sheet8.Cells[1, 13].Value = "EntityName";
-            sheet8.Cells[1, 14].Value = "EntityId";
+            sheet8.Cells[1, 14].Value = "TenantId";
             // Creates hidden reference columns for Category data validation.
             sheet8.Cells[1, 16].Value = "CategoryName";
             sheet8.Cells[1, 17].Value = "CategoryId";
@@ -3438,10 +2683,10 @@ namespace EligibilityPlatform.Application.Services
             // Applies dropdown validation to the Category column using the hidden reference data.
             ApplyDropdown(sheet8, "CategoryNameRange", "C", 16, 100);
 
-            // Adds a formula to auto-populate EntityId based on the selected EntityName.
-            AddFormula(sheet8, "F", "E", 13, 14, entities.Count);
+            // Adds a formula to auto-populate TenantId based on the selected EntityName.
+            AddFormula(sheet8, "F", "E", 13, 14, Math.Max(entities.Count, 1));
             // Adds a formula to auto-populate CategoryId based on the selected CategoryName.
-            AddFormula(sheet8, "D", "C", 16, 17, entities.Count);
+            AddFormula(sheet8, "D", "C", 16, 17, Math.Max(categories.Count, 1));
         }
 
         /// <summary>
@@ -3452,10 +2697,10 @@ namespace EligibilityPlatform.Application.Services
         /// <param name="entities">List of entities for dropdown validation.</param>
         /// <param name="parameters">List of parameters for dropdown validation.</param>
         /// <param name="factors">List of factors for dynamic value dropdowns.</param>
-        public void DetailsTemplate(ExcelWorksheet sheet9, List<ProductListModel> product, List<EntityModel> entities, List<ParameterListModel> parameters, List<FactorListModel> factors)
+        public void DetailsTemplate(ExcelWorksheet sheet9, List<ProductListModel> product, List<Entity> entities, List<ParameterListModel> parameters, List<FactorListModel> factors)
         {
             // Defines the column headers for the product details template.
-            string[] headers = ["ProductName*", "ProductId*", "EntityName*", "EntityId*", "ParameterName*", "ParameterId*", "ParamValue*", "DisplayOrder*", "Category*", "Field Description"];
+            string[] headers = ["ProductName*", "ProductId*", "EntityName*", "TenantId*", "ParameterName*", "ParameterId*", "ParamValue*", "DisplayOrder*", "Category*", "Field Description"];
 
             // Populates the header row with the defined column names.
             for (int i = 0; i < headers.Length; i++)
@@ -3473,10 +2718,10 @@ namespace EligibilityPlatform.Application.Services
             // Creates hidden reference columns for Product data validation.
             sheet9.Cells[1, 13].Value = "ProductName";
             sheet9.Cells[1, 14].Value = "ProductId";
-            sheet9.Cells[1, 15].Value = "ProductEntityId";
+            sheet9.Cells[1, 15].Value = "ProductTenantId";
             // Creates hidden reference columns for Entity data validation.
             sheet9.Cells[1, 16].Value = "EntityName";
-            sheet9.Cells[1, 17].Value = "EntityId";
+            sheet9.Cells[1, 17].Value = "TenantId";
             // Creates hidden reference columns for Parameter data validation.
             sheet9.Cells[1, 19].Value = "ParameterName";
             sheet9.Cells[1, 20].Value = "ParameterId";
@@ -3498,7 +2743,7 @@ namespace EligibilityPlatform.Application.Services
             // Populates the hidden Product reference columns with data.
             PopulateColumn(sheet9, [.. product.Select(e => e.ProductName ?? "")], 13);
             PopulateColumn(sheet9, [.. product.Select(e => e.ProductId.ToString())], 14);
-            PopulateColumn(sheet9, [.. product.Select(e => e.EntityId.ToString())], 15);
+            PopulateColumn(sheet9, [.. product.Select(e => e.TenantId.ToString())], 15);
             // Populates the hidden Entity reference columns with data.
             PopulateColumn(sheet9, [.. entities.Select(e => e.EntityName ?? "")], 16);
             PopulateColumn(sheet9, [.. entities.Select(e => e.EntityId.ToString())], 17);
@@ -3508,7 +2753,7 @@ namespace EligibilityPlatform.Application.Services
             // Populates the hidden Factor value reference columns with data.
             PopulateColumn(sheet9, [.. factors.Select(e => e.Value1 ?? "".ToString())], 24);
             PopulateColumn(sheet9, [.. factors.Select(e => e.Value2 ?? "".ToString())], 25);
-            PopulateColumn(sheet9, [.. factors.Select(e => e.ParameterId?.ToString() ?? "")], 26);
+            PopulateColumn(sheet9, [.. factors.Select(e => e.ParameterId.ToString() ?? "")], 26);
 
             // Applies dropdown validation to the ProductName column.
             ApplyDropdown(sheet9, "ProductNameRange", "A", 13, 100);
@@ -3524,7 +2769,7 @@ namespace EligibilityPlatform.Application.Services
 
             // Adds a formula to auto-populate ProductId based on the selected ProductName.
             AddFormula(sheet9, "B", "A", 13, 14, 100);
-            // Adds a formula to auto-populate EntityId based on the selected EntityName.
+            // Adds a formula to auto-populate TenantId based on the selected EntityName.
             AddFormula(sheet9, "D", "C", 16, 17, 100);
             // Adds a formula to auto-populate ParameterId based on the selected ParameterName.
             AddFormula(sheet9, "F", "E", 19, 20, 100);
@@ -3836,7 +3081,7 @@ namespace EligibilityPlatform.Application.Services
             StringBuilder changeEvent = new();
             changeEvent.Append("Private Sub Worksheet_Change(ByVal Target As Range)\n")
                 .Append("     If Target.Column >= 5 And Target.Column <= 8 And Target.Value <> \"\" Then\n")
-                .Append("          PCards.Cells(Target.Row, 9).Value = PCards.Cells(Target.Row, 9).Value + \" \" + Target.Value\n")
+                .Append("          ProductCards.Cells(Target.Row, 9).Value = ProductCards.Cells(Target.Row, 9).Value + \" \" + Target.Value\n")
                 .Append("          Target.Value = \"\"\n")
                 .Append("     End If\n")
                 .Append("End Sub");
@@ -3923,7 +3168,7 @@ namespace EligibilityPlatform.Application.Services
             StringBuilder changeEvent = new();
             changeEvent.Append("Private Sub Worksheet_Change(ByVal Target As Range)\n")
                 .Append("     If Target.Column >= 3 And Target.Column <= 6 And Target.Value <> \"\" Then\n")
-                .Append("          PCards.Cells(Target.Row, 7).Value = PCards.Cells(Target.Row, 7).Value + \" \" + Target.Value\n")
+                .Append("          ProductCards.Cells(Target.Row, 7).Value = ProductCards.Cells(Target.Row, 7).Value + \" \" + Target.Value\n")
                 .Append("          Target.Value = \"\"\n")
                 .Append("     End If\n")
                 .Append("End Sub");
@@ -3931,10 +3176,10 @@ namespace EligibilityPlatform.Application.Services
             sheet12.CodeModule.Code = changeEvent.ToString();
 
             string[] headers = [
-                "StreamCardName*",
-        "StreamCardDescription*",
-        "StreamName*",
-        "StreamId*",
+                "ProductCardName*",
+        "ProductCardDescription*",
+        "ProductName*",
+        "ProductId*",
         "ExpressionShown*"
             ];
 
@@ -3950,8 +3195,8 @@ namespace EligibilityPlatform.Application.Services
             sheet12.Cells[1, 10].Value = "OpenParenthesisValue";
             sheet12.Cells[1, 11].Value = "ECardName";
 
-            sheet12.Cells[1, 12].Value = "StreamName";
-            sheet12.Cells[1, 13].Value = "StreamId";
+            sheet12.Cells[1, 12].Value = "ProductName";
+            sheet12.Cells[1, 13].Value = "ProductId";
             sheet12.Cells[1, 15].Value = "LogicalOperatorValue";
             sheet12.Cells[1, 17].Value = "CloseParenthesisValue";
 
@@ -4655,66 +3900,13 @@ namespace EligibilityPlatform.Application.Services
 
             // Create Excel package from file data
             using var package = new ExcelPackage(new MemoryStream(importDocumentHistory.FileData));
-            // Process each worksheet in the workbook
+            var processors = GetDownloadedFileProcessors(package);
             foreach (var worksheet in package.Workbook.Worksheets)
             {
-                // Normalize worksheet name for comparison
-                string sheetName = worksheet.Name.Trim().ToLower();
-
-                // Process worksheet based on its name
-                switch (sheetName)
+                var sheetName = NormalizeSheetName(worksheet.Name);
+                if (processors.TryGetValue(sheetName, out var processor))
                 {
-                    case "entities":
-                        // Process Entities worksheet
-                        ProcessEntitiesSheet(package.Workbook.Worksheets["Entities"]);
-                        break;
-                    case "lists":
-                        // Process Lists worksheet
-                        ProcessListsSheet(package.Workbook.Worksheets["Lists"]);
-                        break;
-                    case "listitem":
-                        // Process ListItem worksheet
-                        ProcessListItemsSheet(package.Workbook.Worksheets["ListItem"]);
-                        break;
-                    case "customer-parameter":
-                        // Process Customer-Parameter worksheet
-                        ProcessParameterCustomerSheet(package.Workbook.Worksheets["Customer-Parameter"]);
-                        break;
-                    case "product-parameter":
-                        // Process Product-Parameter worksheet
-                        ProcessParameterProductSheet(package.Workbook.Worksheets["Product-Parameter"]);
-                        break;
-                    case "factors":
-                        // Process Factors worksheet
-                        ProcessFactorSheet(package.Workbook.Worksheets["Factors"]);
-                        break;
-                    case "category":
-                        // Process Category worksheet
-                        ProcessCategorySheet(package.Workbook.Worksheets["Category"]);
-                        break;
-                    case "info":
-                        // Process Info worksheet
-                        ProcessInfoSheet(package.Workbook.Worksheets["Info"]);
-                        break;
-                    case "details":
-                        // Process Details worksheet
-                        ProcessDetailsSheet(package.Workbook.Worksheets["Details"]);
-                        break;
-                    case "rules":
-                        // Process Rules worksheet
-                        ProcessEruleSheet(package.Workbook.Worksheets["Rules"]);
-                        break;
-                    case "ecards":
-                        // Process ECards worksheet
-                        ProcessECardSheet(package.Workbook.Worksheets["ECards"]);
-                        break;
-                    case "pcards":
-                        // Process PCards worksheet
-                        ProcessPCardSheet(package.Workbook.Worksheets["PCards"]);
-                        break;
-                    default:
-                        // Skip unknown worksheets
-                        break;
+                    processor();
                 }
             }
 
@@ -4724,6 +3916,25 @@ namespace EligibilityPlatform.Application.Services
             await package.SaveAsAsync(modifiedStream);
             // Return byte array of modified file
             return modifiedStream.ToArray();
+        }
+
+        private static Dictionary<string, Action> GetDownloadedFileProcessors(ExcelPackage package)
+        {
+            return new Dictionary<string, Action>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["entities"] = () => ProcessEntitiesSheet(package.Workbook.Worksheets["Entities"]),
+                ["lists"] = () => ProcessListsSheet(package.Workbook.Worksheets["Lists"]),
+                ["listitem"] = () => ProcessListItemsSheet(package.Workbook.Worksheets["ListItem"]),
+                ["customer-parameter"] = () => ProcessParameterCustomerSheet(package.Workbook.Worksheets["Customer-Parameter"]),
+                ["product-parameter"] = () => ProcessParameterProductSheet(package.Workbook.Worksheets["Product-Parameter"]),
+                ["factors"] = () => ProcessFactorSheet(package.Workbook.Worksheets["Factors"]),
+                ["category"] = () => ProcessCategorySheet(package.Workbook.Worksheets["Category"]),
+                ["product"] = () => ProcessInfoSheet(package.Workbook.Worksheets["Product"]),
+                ["details"] = () => ProcessDetailsSheet(package.Workbook.Worksheets["Details"]),
+                ["rules"] = () => ProcessEruleSheet(package.Workbook.Worksheets["Rules"]),
+                ["ecards"] = () => ProcessECardSheet(package.Workbook.Worksheets["ECards"]),
+                ["productcards"] = () => ProcessPCardSheet(package.Workbook.Worksheets["ProductCards"]),
+            };
         }
         /// <summary>
         /// Processes the "Entities" worksheet for validation and formatting.
@@ -4810,14 +4021,14 @@ namespace EligibilityPlatform.Application.Services
             {
                 // Retrieve cell values for validation
                 var listName = worksheet.Cells[row, 1].Text;
-                var entityIdText = worksheet.Cells[row, 3].Text;
+                var tenantIdText = worksheet.Cells[row, 3].Text;
 
                 // Initialize list to track error fields
                 List<string> errorFields = [];
 
                 // Validate required fields and data types
                 if (string.IsNullOrWhiteSpace(listName)) errorFields.Add("ListName");
-                if (string.IsNullOrWhiteSpace(entityIdText) || !int.TryParse(entityIdText, out _)) errorFields.Add("EntityId");
+                if (string.IsNullOrWhiteSpace(tenantIdText) || !int.TryParse(tenantIdText, out _)) errorFields.Add("TenantId");
 
                 // Check if any errors were found
                 if (errorFields.Count > 0)
@@ -4920,7 +4131,7 @@ namespace EligibilityPlatform.Application.Services
                 var ParameterName = worksheet.Cells[row, 1].Text;
                 var DataTypeId = worksheet.Cells[row, 3].Text;
                 var HasFactors = worksheet.Cells[row, 4].Text;
-                var EntityId = worksheet.Cells[row, 10].Text;
+                var TenantId = worksheet.Cells[row, 10].Text;
                 var ConditionId = worksheet.Cells[row, 8].Text;
                 var FactorOrder = worksheet.Cells[row, 6].Text;
 
@@ -4931,7 +4142,7 @@ namespace EligibilityPlatform.Application.Services
                 if (string.IsNullOrWhiteSpace(ParameterName)) errorFields.Add("ParameterName");
                 if (string.IsNullOrWhiteSpace(DataTypeId) || !int.TryParse(DataTypeId, out _)) errorFields.Add("ParameterType");
                 if (string.IsNullOrWhiteSpace(HasFactors)) errorFields.Add("HasFactors");
-                if (string.IsNullOrWhiteSpace(EntityId) || !int.TryParse(EntityId, out _)) errorFields.Add("EntityId");
+                if (string.IsNullOrWhiteSpace(TenantId) || !int.TryParse(TenantId, out _)) errorFields.Add("TenantId");
                 // Parse HasFactors boolean and validate conditional fields if true
                 bool factors = bool.TryParse(HasFactors, out bool hasFactors) && hasFactors;
                 if (factors)
@@ -4987,7 +4198,7 @@ namespace EligibilityPlatform.Application.Services
                 var ParameterName = worksheet.Cells[row, 1].Text;
                 var DataTypeId = worksheet.Cells[row, 3].Text;
                 var HasFactors = worksheet.Cells[row, 4].Text;
-                var EntityId = worksheet.Cells[row, 10].Text;
+                var TenantId = worksheet.Cells[row, 10].Text;
                 var ConditionId = worksheet.Cells[row, 8].Text;
                 var FactorOrder = worksheet.Cells[row, 6].Text;
 
@@ -4998,7 +4209,7 @@ namespace EligibilityPlatform.Application.Services
                 if (string.IsNullOrWhiteSpace(ParameterName)) errorFields.Add("ParameterName");
                 if (string.IsNullOrWhiteSpace(DataTypeId) || !int.TryParse(DataTypeId, out _)) errorFields.Add("ParameterType");
                 if (string.IsNullOrWhiteSpace(HasFactors)) errorFields.Add("HasFactors");
-                if (string.IsNullOrWhiteSpace(EntityId) || !int.TryParse(EntityId, out _)) errorFields.Add("EntityId");
+                if (string.IsNullOrWhiteSpace(TenantId) || !int.TryParse(TenantId, out _)) errorFields.Add("TenantId");
                 // Parse HasFactors boolean and validate conditional fields if true
                 bool factors = bool.TryParse(HasFactors, out bool hasFactors) && hasFactors;
                 if (factors)
@@ -5101,13 +4312,13 @@ namespace EligibilityPlatform.Application.Services
             {
                 var CategoryName = worksheet.Cells[row, 1].Text;
                 var CatDescription = worksheet.Cells[row, 2].Text;
-                var EntityId = worksheet.Cells[row, 4].Text;
+                var TenantId = worksheet.Cells[row, 4].Text;
 
                 List<string> errorFields = [];
 
                 if (string.IsNullOrWhiteSpace(CategoryName)) errorFields.Add("ParameterName");
                 if (string.IsNullOrWhiteSpace(CatDescription)) errorFields.Add("CatDescription");
-                if (string.IsNullOrWhiteSpace(EntityId) || !int.TryParse(EntityId, out _)) errorFields.Add("EntityId");
+                if (string.IsNullOrWhiteSpace(TenantId) || !int.TryParse(TenantId, out _)) errorFields.Add("TenantId");
 
                 if (errorFields.Count > 0)
                 {
@@ -5147,7 +4358,7 @@ namespace EligibilityPlatform.Application.Services
                 var Code = worksheet.Cells[row, 1].Text;
                 var ProductName = worksheet.Cells[row, 2].Text;
                 var CategoryId = worksheet.Cells[row, 4].Text;
-                var EntityId = worksheet.Cells[row, 6].Text;
+                var TenantId = worksheet.Cells[row, 6].Text;
                 var imageUrl = worksheet.Cells[row, 7].Text;
                 //var Narrative = worksheet.Cells[row, 8].Text;
                 //var Description = worksheet.Cells[row, 9].Text;
@@ -5157,7 +4368,7 @@ namespace EligibilityPlatform.Application.Services
                 if (string.IsNullOrWhiteSpace(Code)) errorFields.Add("ParameterName");
                 if (string.IsNullOrWhiteSpace(CategoryId) || !int.TryParse(CategoryId, out _)) errorFields.Add("CategoryId");
                 if (string.IsNullOrWhiteSpace(ProductName)) errorFields.Add("ProductName");
-                if (string.IsNullOrWhiteSpace(EntityId) || !int.TryParse(EntityId, out _)) errorFields.Add("EntityId");
+                if (string.IsNullOrWhiteSpace(TenantId) || !int.TryParse(TenantId, out _)) errorFields.Add("TenantId");
                 if (string.IsNullOrWhiteSpace(imageUrl)) errorFields.Add("imageUrl");
 
                 if (errorFields.Count > 0)
@@ -5194,7 +4405,7 @@ namespace EligibilityPlatform.Application.Services
             for (int row = 2; row <= rowCount; row++)
             {
                 var productId = worksheet.Cells[row, 2].Text;
-                var entityId = worksheet.Cells[row, 4].Text;
+                var tenantId = worksheet.Cells[row, 4].Text;
                 var parameterId = worksheet.Cells[row, 6].Text;
                 var paramValue = worksheet.Cells[row, 7].Text;
                 var DisplayOrder = worksheet.Cells[row, 8].Text;
@@ -5202,8 +4413,8 @@ namespace EligibilityPlatform.Application.Services
 
                 List<string> errorFields = [];
 
-                if (string.IsNullOrWhiteSpace(productId) || !int.TryParse(productId, out _)) errorFields.Add("productId");
-                if (string.IsNullOrWhiteSpace(entityId) || !int.TryParse(entityId, out _)) errorFields.Add("entityId");
+                if (string.IsNullOrWhiteSpace(productId) || !int.TryParse(productId, out _)) errorFields.Add("ProductId");
+                if (string.IsNullOrWhiteSpace(tenantId) || !int.TryParse(tenantId, out _)) errorFields.Add("tenantId");
                 if (string.IsNullOrWhiteSpace(parameterId) || !int.TryParse(parameterId, out _)) errorFields.Add("parameterId");
                 if (string.IsNullOrWhiteSpace(paramValue)) errorFields.Add("paramValue");
                 if (string.IsNullOrWhiteSpace(DisplayOrder)) errorFields.Add("DisplayOrder");
@@ -5363,3 +4574,4 @@ namespace EligibilityPlatform.Application.Services
         private static partial System.Text.RegularExpressions.Regex MyRegex();
     }
 }
+

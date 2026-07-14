@@ -1,8 +1,8 @@
-﻿using EligibilityPlatform.Application.Services.Inteface;
-using EligibilityPlatform.Domain.Models;
+﻿using MEligibilityPlatform.Application.Services.Interface;
+using MEligibilityPlatform.Domain.Models;
 using Microsoft.AspNetCore.Mvc;
 
-namespace EligibilityPlatform.Controllers
+namespace MEligibilityPlatform.Controllers
 {
     /// <summary>
     /// API controller for managing amount eligibility operations.
@@ -152,7 +152,7 @@ namespace EligibilityPlatform.Controllers
             /// <summary>
             /// Calls the service to calculate the eligible amount.
             /// </summary>
-            string result = _amountEligibilityService.AmountCalculate(User.GetEntityId(), preAmount, pcardId);
+            string result = _amountEligibilityService.AmountCalculate(User.GetTenantId(), preAmount, pcardId);
 
             /// <summary>
             /// Returns successful response with the calculated amount.

@@ -1,6 +1,6 @@
 ﻿using System.Diagnostics.Metrics;
 
-namespace EligibilityPlatform.Domain.Entities;
+namespace MEligibilityPlatform.Domain.Entities;
 
 public partial class City
 {
@@ -14,5 +14,5 @@ public partial class City
 
     public virtual Country? Country { get; set; }
 
-    public virtual ICollection<Entity> Entities { get; set; } = [];
+    //public virtual ICollection<Entity> Entities { get; set; } = [];
 }

@@ -6,7 +6,7 @@ using System.Text;
 using System.Text.Json.Serialization;
 using System.Threading.Tasks;
 
-namespace EligibilityPlatform.Domain.Models
+namespace MEligibilityPlatform.Domain.Models
 {
     public class EruleMasterModel
     {
@@ -22,7 +22,7 @@ namespace EligibilityPlatform.Domain.Models
         [StringLength(1000, ErrorMessage = "Description cannot exceed 1000 characters.")]
         public string? Description { get; set; }
         [JsonIgnore]
-        public int? EntityId { get; set; }
+        public int? TenantId { get; set; }
 
     }
     public class EruleMasterListModel : EruleMasterModel

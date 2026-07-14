@@ -1,9 +1,10 @@
-﻿using EligibilityPlatform.Application.Attributes;
-using EligibilityPlatform.Application.Services.Inteface;
-using EligibilityPlatform.Domain.Models;
+﻿using MEligibilityPlatform.Application.Constants;
+using MEligibilityPlatform.Application.Services.Interface;
+using MEligibilityPlatform.Domain.Models;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
-namespace EligibilityPlatform.Controllers
+namespace MEligibilityPlatform.Controllers
 {
     /// <summary>
     /// API controller for managing list item operations.
@@ -26,13 +27,14 @@ namespace EligibilityPlatform.Controllers
         /// </summary>
         /// <returns>An <see cref="IActionResult"/> containing a list of <see cref="ListItemModel"/> objects.</returns>
         /// 
-        [RequireRole("View Lists Screen")]
+        [Authorize(Policy = Permissions.ListItem.View)]
 
         [HttpGet("getall")]
-        public IActionResult Get()
+        public async Task<IActionResult> Get()
         {
+            var tenantId = User.GetTenantId();
             // Retrieves all list item records
-            List<ListItemModel> result = _listItemService.GetAll();
+            List<ListItemModel> result = await _listItemService.GetAll(tenantId);
             // Returns success response with the retrieved list item list
             return Ok(new ResponseModel { IsSuccess = true, Data = result, Message = GlobalcConstants.Success });
         }
@@ -43,13 +45,14 @@ namespace EligibilityPlatform.Controllers
         /// <param name="id">The unique identifier of the list item record.</param>
         /// <returns>An <see cref="IActionResult"/> containing the <see cref="ListItemModel"/> if found; otherwise, not found.</returns>
 
-        [RequireRole("View Lists Screen")]
+        [Authorize(Policy = Permissions.ListItem.View)]
 
         [HttpGet("{id}")]
         public IActionResult Get(int id)
         {
+            var tenantId = User.GetTenantId();
             // Retrieves a list item record by ID
-            var result = _listItemService.GetById(id);
+            var result = _listItemService.GetById(id, tenantId);
             // Checks if the list item record was found
             if (result != null)
             {
@@ -68,15 +71,16 @@ namespace EligibilityPlatform.Controllers
         /// </summary>
         /// <param name="listItem">The <see cref="ListItemModel"/> to add.</param>
         /// <returns>An <see cref="IActionResult"/> indicating the result of the operation.</returns>
-        [RequireRole("Add new List Items")]
+        [Authorize(Policy = Permissions.ListItem.Create)]
 
         [HttpPost]
         public async Task<IActionResult> Post(ListItemCreateUpdateModel listItem)
         {
-
-            var userName = User.Identity!.Name;
+            var tenantId = User.GetTenantId();
+            var userName = User.GetUserName();
             listItem.CreatedBy = userName;
             listItem.UpdatedBy = userName;
+            listItem.TenantId = tenantId;
             // Validates the model state
             if (!ModelState.IsValid)
             {
@@ -95,13 +99,15 @@ namespace EligibilityPlatform.Controllers
         /// <param name="listItem">The <see cref="ListItemModel"/> to update.</param>
         /// <returns>An <see cref="IActionResult"/> indicating the result of the operation.</returns>
         /// 
-        [RequireRole("Edit List Items")]
+        [Authorize(Policy = Permissions.ListItem.Edit)]
 
         [HttpPut]
         public async Task<IActionResult> Put(ListItemCreateUpdateModel listItem)
         {
+            var tenantId = User.GetTenantId();
+            listItem.TenantId = tenantId;
 
-            var userName = User.Identity!.Name;
+            var userName = User.GetUserName();
             listItem.UpdatedBy = userName;
             // Validates the model state
             if (!ModelState.IsValid)
@@ -121,7 +127,7 @@ namespace EligibilityPlatform.Controllers
         /// <param name="id">The unique identifier of the list item record to delete.</param>
         /// <returns>An <see cref="IActionResult"/> indicating the result of the operation.</returns>
         /// 
-        [RequireRole("Delete List Items")]
+        [Authorize(Policy = Permissions.ListItem.Delete)]
 
         [HttpDelete]
         public async Task<IActionResult> Delete(int id)
@@ -138,7 +144,7 @@ namespace EligibilityPlatform.Controllers
         /// <param name="ids">The list of unique identifiers of the list item records to delete.</param>
         /// <returns>An <see cref="IActionResult"/> indicating the result of the operation.</returns>
         /// 
-        [RequireRole("Delete List Items")]
+        [Authorize(Policy = Permissions.ListItem.Delete)]
 
         [HttpDelete("multipledelete")]
         public async Task<IActionResult> MultipleDelete(List<int> ids)
@@ -161,13 +167,13 @@ namespace EligibilityPlatform.Controllers
         /// <param name="selectedListItemIds">The list of selected list item IDs to export.</param>
         /// <returns>An <see cref="IActionResult"/> containing the exported file.</returns>
         /// 
-        [RequireRole("Export List Items")]
+        [Authorize(Policy = Permissions.ListItem.Export)]
 
         [HttpPost("export")]
-        public async Task<IActionResult> ExportListIteam([FromBody] List<int> selectedListItemIds)
+        public async Task<IActionResult> ExportListIteam([FromBody] ExportRequestModel request)
         {
-            // Exports selected list items and gets the file stream
-            var stream = await _listItemService.ExportListIteam(selectedListItemIds);
+            // Exports list items based on standardized logic
+            var stream = await _listItemService.ExportListIteam(User.GetTenantId(), request);
             // Returns the exported file as Excel document
             return File(stream, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Factor.xlsx");
         }
@@ -179,12 +185,13 @@ namespace EligibilityPlatform.Controllers
         /// <param name="createdBy">The creator of the import.</param>
         /// <returns>An <see cref="IActionResult"/> indicating the result of the import operation.</returns>
         /// 
-        [RequireRole("Import List Items")]
+        [Authorize(Policy = Permissions.ListItem.Import)]
 
         [HttpPost("import")]
         public async Task<IActionResult> ImportListIteams(IFormFile file)
         {
-            var userName = User.Identity!.Name;
+            var createdBy = User.GetUserName();
+            var tenantId = User.GetTenantId();
             // Validates if file exists and has content
             if (file == null || file.Length == 0)
                 // Returns bad request if no file is uploaded
@@ -192,7 +199,7 @@ namespace EligibilityPlatform.Controllers
             try
             {
                 // Imports list items from the uploaded file stream
-                string resultMessage = await _listItemService.ImportListIteams(file.OpenReadStream(), userName ?? "");
+                string resultMessage = await _listItemService.ImportListIteams(file.OpenReadStream(), createdBy ?? "", tenantId);
                 // Returns success response with import result message
                 return Ok(new ResponseModel { IsSuccess = true, Message = resultMessage });
             }
@@ -211,7 +218,7 @@ namespace EligibilityPlatform.Controllers
         public async Task<IActionResult> DownloadTemplate()
         {
             // Downloads the list item import template
-            var excelBytes = await _listItemService.DownloadTemplate(User.GetEntityId());
+            var excelBytes = await _listItemService.DownloadTemplate(User.GetTenantId());
             // Returns the template file as Excel document
             return File(excelBytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Parameter-Template.xlsx");
         }

@@ -2,11 +2,11 @@ import { NgModule, CUSTOM_ELEMENTS_SCHEMA, APP_INITIALIZER } from '@angular/core
 import { BrowserModule } from '@angular/platform-browser';
 import { BrowserAnimationsModule } from '@angular/platform-browser/animations';
 import { RouterModule } from '@angular/router';
-import { provideHttpClient, withInterceptors, HttpClient } from '@angular/common/http';
+import { HTTP_INTERCEPTORS, HttpClient, HttpClientModule } from '@angular/common/http';
 import { AppRoutingModule } from './app-routing.module';
 import { AppComponent } from './app.component';
 import { CoreModule } from './core/core.module';
-import { provideAnimationsAsync } from '@angular/platform-browser/animations/async';
+import { QuillModule } from 'ngx-quill';
 import { TranslateLoader, TranslateModule } from '@ngx-translate/core';
 import { TranslateHttpLoader } from '@ngx-translate/http-loader';
 import { LocationStrategy } from '@angular/common';
@@ -14,23 +14,28 @@ import { LocationStrategy } from '@angular/common';
 import { OidcAuthService } from './core/services/auth/oidc-auth.service';
 import { AuthInterceptor } from './core/interceptors/auth.interceptor';
 import { GlobalErrorInterceptor } from './core/interceptors/error.interceptor';
+import { AuthService } from './core/services/auth/auth.service';
 
-export function initializeOidc(oidcAuthService: OidcAuthService) {
-  return async () => {
-    try {
-      const initialized = await oidcAuthService.init();
-      console.log('OIDC initialization result:', initialized);
+export function initializeOidc(
+  oidcAuthService: OidcAuthService,
+  authService: AuthService
+) {
+  return () => {
+    return oidcAuthService.init().then(initialized => {
+      if (initialized) {
+        return authService.loadUserPermissions().toPromise();
+      }
       return true;
-    } catch (error) {
-      console.error('APP_INITIALIZER: OIDC init error:', error);
+    }).catch(err => {
+      console.error('APP_INITIALIZER error', err);
       return true;
-    }
+    });
   };
 }
-
 @NgModule({
   declarations: [AppComponent],
   imports: [
+    HttpClientModule,
     BrowserModule,
     CoreModule,
     RouterModule,
@@ -49,18 +54,26 @@ export function initializeOidc(oidcAuthService: OidcAuthService) {
         deps: [HttpClient, LocationStrategy]
       }
     }),
+    QuillModule.forRoot(),
   ],
   providers: [
-    provideHttpClient(
-      withInterceptors([AuthInterceptor, GlobalErrorInterceptor])
-    ),
+    {
+      provide: HTTP_INTERCEPTORS,
+      useClass: AuthInterceptor,
+      multi: true
+    },
+    {
+      provide: HTTP_INTERCEPTORS,
+      useClass: GlobalErrorInterceptor,
+      multi: true
+    },
     {
       provide: APP_INITIALIZER,
       useFactory: initializeOidc,
-      deps: [OidcAuthService],
+      deps: [OidcAuthService, AuthService],
       multi: true
     },
-    provideAnimationsAsync()
+
   ],
   bootstrap: [AppComponent],
   schemas: [CUSTOM_ELEMENTS_SCHEMA]

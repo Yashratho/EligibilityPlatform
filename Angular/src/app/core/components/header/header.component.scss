@@ -41,59 +41,252 @@ button mat-icon:last-child {
 }
 
 /* Toolbar Styles */
+:host {
+    display: block;
+    position: sticky;
+    top: 0;
+    z-index: 100;
+}
+
 .toolbar {
+    height: 50px !important;
+    background: rgba(255, 255, 255, 0.95) !important;
+    backdrop-filter: blur(12px);
+    padding: 0 24px !important;
+    display: flex !important;
+    align-items: center !important;
+    border-bottom: none;
+}
+
+.header-content {
     display: flex;
     align-items: center;
-    background-color: #f9fafa;
-    /* Light background */
-    color: #333;
-    /* Text color */
-    padding: 0 16px;
+    width: 100%;
+    height: 100%;
 }
 
-/* Search Bar */
-.search-bar {
+/* Tenant Brand - Left Side of Title Bar */
+.tenant-brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+
+    .tenant-logo {
+        height: 34px;
+        width: auto;
+        object-fit: contain;
+        border-radius: 6px;
+    }
+
+    .tenant-logo-fallback {
+        height: 34px;
+        width: 32px;
+        border-radius: 6px;
+        background: var(--primary);
+        color: #fff;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 16px;
+        font-weight: 700;
+        text-transform: uppercase;
+        box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+    }
+
+    .tenant-name {
+        font-size: 15px;
+        font-weight: 700;
+        color: var(--text-1);
+        letter-spacing: -0.01em;
+    }
+}
+
+/* Breadcrumb Strip - Below Title Bar */
+.breadcrumb-strip {
+    background: var(--bg);
+    border-top: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+    padding: 6px 24px 0px 24px;   
+    line-height: 1;  
+}
+
+.breadcrumb {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+
+    .root {
+        color: var(--text-3);
+    }
+
+    .separator {
+        color: var(--text-3);
+        font-size: 13px;
+        opacity: 0.5;
+    }
+
+    .current {
+        color: var(--text-1);
+        font-weight: 700;
+    }
+}
+
+.spacer {
     flex: 1;
-    /* Pushes icons to the right */
-     margin-top: 20px;
 }
 
-.search-field {
-    width: 320px;
-    /* Search bar width */
-    background-color: white;
+.header-actions {
+    display: flex;
+    align-items: center;
+    gap: 20px;
 }
 
-/* User Profile Section */
+.live-pill {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background-color: #DCFCE7;
+    padding: 6px 14px;
+    border-radius: 99px;
+    border: 1px solid #BBF7D0;
+    font-size: 11px;
+    font-weight: 700;
+    color: #166534;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+
+    .pulse-dot {
+        width: 6px;
+        height: 6px;
+        background-color: #22C55E;
+        border-radius: 50%;
+        box-shadow: 0 0 0 rgba(34, 197, 94, 0.4);
+        animation: pulse 2s infinite;
+    }
+}
+
+@keyframes pulse {
+    0% {
+        box-shadow: 0 0 0 0 rgba(34, 197, 94, 0.4);
+    }
+
+    70% {
+        box-shadow: 0 0 0 10px rgba(34, 197, 94, 0);
+    }
+
+    100% {
+        box-shadow: 0 0 0 0 rgba(34, 197, 94, 0);
+    }
+}
+
+.lang-btn {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 6px 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--text-2);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: var(--transition);
+
+    mat-icon {
+        font-size: 18px;
+        width: 18px;
+        height: 18px;
+        color: inherit !important;
+    }
+
+    &:hover {
+        background-color: var(--surface-2);
+        color: var(--text-1);
+    }
+}
+
 .user-profile {
     display: flex;
     align-items: center;
-    margin-left: 16px;
+    gap: 12px;
 }
 
-.user-image {
-    width: 32px;
-    height: 32px;
+.user-name-text {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-2);
+}
+
+.profile-btn {
+    width: 38px;
+    height: 38px;
     border-radius: 50%;
-    margin-right: 8px;
-}
-
-.user-info {
+    padding: 0;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    cursor: pointer;
     display: flex;
-    flex-direction: column;
-    line-height: 1.2;
+    align-items: center;
+    justify-content: center;
+    transition: var(--transition);
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.05);
+
+    &:hover {
+        border-color: var(--primary);
+        transform: translateY(-1px);
+        box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);
+    }
+
+    .avatar-fallback {
+        width: 100%;
+        height: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: var(--primary);
+        background: linear-gradient(135deg, var(--primary) 0%, var(--indigo) 100%);
+        color: white;
+        font-weight: 700;
+        font-size: 14px;
+        border-radius: 50%;
+    }
 }
 
-.user-role {
-    font-size: 12px;
-    color: #6c757d;
+::ng-deep .custom-menu {
+    background-color: var(--surface) !important;
+    border: 1px solid var(--border) !important;
+    box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1) !important;
+    border-radius: 12px !important;
+    margin-top: 8px !important;
+
+    .mat-mdc-menu-item {
+        color: var(--text-2) !important;
+        font-size: 13px !important;
+
+        &:hover {
+            background-color: var(--bg) !important;
+            color: var(--primary) !important;
+        }
+    }
 }
 
-.user-name {
-    font-size: 14px;
-    font-weight: bold;
-    color: #333;
+.page-title {
+    margin: 0;
+    font-size: 1.25rem;
+    font-weight: 700;
+    color: var(--text-1);
 }
+
+.search-field {
+    width: 300px;
+    background-color: var(--bg);
+    border-radius: 8px;
+}
+
+
 
 /* Icons Styling */
 .mat-icon {
@@ -162,30 +355,41 @@ button mat-icon:last-child {
     /* Optional */
     height: 40px;
     margin-top: 11px;
-  }
+}
 
-  .search-input {
+.search-input {
     border: none;
     outline: none;
     flex: 1;
     font-size: 1rem;
     padding: 5px 10px;
-  }
-  
-  .search-input::placeholder {
+}
+
+.search-input::placeholder {
     color: #aaa;
     /* Optional placeholder styling */
-  }
-  
-  .search-icon {
+}
+
+.search-icon {
     margin-left: 10px;
     display: flex;
     align-items: center;
     color: #666;
     /* Optional icon color */
-  }
-  
-  .search-container:focus-within {
-    border-color: #007bff;
-    /* Highlight border on focus */
-  }
+}
+
+/* Highlight border on focus */
+
+/* Profile Image inside Mini Fab */
+.profile-btn {
+    padding: 0 !important;
+    overflow: hidden;
+}
+
+.profile-image {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    border-radius: 50%;
+    display: block;
+}

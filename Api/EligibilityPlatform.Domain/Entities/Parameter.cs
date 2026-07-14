@@ -1,10 +1,12 @@
-﻿namespace EligibilityPlatform.Domain.Entities;
+﻿using System.ComponentModel.DataAnnotations;
 
-public partial class Parameter
+namespace MEligibilityPlatform.Domain.Entities;
+
+public partial class Parameter : ITenantEntity
 {
     public int ParameterId { get; set; }
 
-    public string? ParameterName { get; set; }
+    public string ParameterName { get; set; } = string.Empty;
 
     public bool HasFactors { get; set; }
 
@@ -14,7 +16,7 @@ public partial class Parameter
 
     public bool IsRequired { get; set; }
 
-    public int EntityId { get; set; }
+    public int TenantId { get; set; }
     public bool IsMandatory { get; set; }
 
     public int? DataTypeId { get; set; }
@@ -22,7 +24,6 @@ public partial class Parameter
     public int? ConditionId { get; set; }
 
     public string? FactorOrder { get; set; }
-
     public DateTime UpdatedByDateTime { get; set; }
 
     public string CreatedBy { get; set; } = string.Empty;
@@ -32,7 +33,10 @@ public partial class Parameter
     public string UpdatedBy { get; set; } = string.Empty;
 
     public bool IsImport { get; set; }
-
+    [Required]
+    public string RejectionReason { get; set; } = string.Empty;
+    [Required]
+    public string RejectionReasonCode { get; set; } = string.Empty;
     public string? ValueSource { get; set; }
 
     public string? StaticValue { get; set; }
@@ -43,7 +47,7 @@ public partial class Parameter
 
     public virtual DataType? DataType { get; set; }
 
-    public virtual Entity? Entity { get; set; }
+    //public virtual Entity? Entity { get; set; }
 
     //public virtual ICollection<ExceptionParameter> ExceptionParameters { get; set; } = new List<ExceptionParameter>();
 

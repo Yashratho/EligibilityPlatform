@@ -11,7 +11,8 @@ import { MatDialog } from '@angular/material/dialog';
 import { AuthService } from '../../../../core/services/auth/auth.service';
 import { ValidatorDialogComponent } from '../../../../core/components/validator-dialog/validator-dialog.component';
 import { ValidationDialogService } from '../../../../core/services/setting/validation-dialog.service';
-import { RolesService } from '../../../../core/services/setting/role.service';
+import { PermissionsService } from '../../../../core/services/setting/permission.service';
+import { TranslateService } from '@ngx-translate/core';
 
 @Component({
   selector: 'app-cards',
@@ -23,8 +24,25 @@ export class CardsComponent {
   @ViewChild('tableChild') tableChild: any;
   @ViewChild('paginator') paginator!: MatPaginator;
   // Table Columns and Data
-  cardsColumnsAry: string[] = ['Select', 'CardName', 'Description', 'Exp shown', 'Created By', 'Updated By'];
-  cardsHeaderAry = ['CardName', 'Description', 'Exp shown','Created By', 'Updated By'];
+  cardsColumnsAry: string[] = [
+    'Select',
+    'CardName',
+    'Description',
+    'Exp shown',
+    'Created By',
+    'Created Date',
+    'Updated By',
+    'Updated Date'
+  ];
+  cardsHeaderAry = [
+    'CardName',
+    'Description',
+    'Exp shown',
+    'Created By',
+    'Created Date',
+    'Updated By',
+    'Updated Date'
+  ];
   eCardsListAry: any[] = [];
   rules: any[] = [];
   parameters: any[] = [];
@@ -83,17 +101,18 @@ export class CardsComponent {
     private parameterService: ParameterService,
     private rulesService: RulesService,
     private validationDialogService: ValidationDialogService,
-    private rolesService:RolesService
+    private PermissionsService: PermissionsService,
+    private translate: TranslateService
   ) {
     this.expressionForm = this.fb.group({
       CardName: ['', Validators.required],
-      Description: ['', Validators.required],
+      Description: [''],
       Expshown: ['', [Validators.required]],
     });
   }
 
-  hasPermission(roleId: number): boolean {
-    return this.rolesService.hasPermission(roleId);
+  hasPermission(permissionId: string): boolean {
+    return this.PermissionsService.hasPermission(permissionId);
   }
 
   sanitizeCode(event: any) {
@@ -106,9 +125,11 @@ export class CardsComponent {
   }
 
   fetchCards(): void {
+    this.isLoading = true;
+
     this.eCardsListAry = [];
     this.cardService.getCardsList().subscribe({
-      next: (response) => {
+      next: (response: any) => {
         if (response?.data) {
           // Sorting the response data based on lastModifiedDateTime in descending order
           const sortedData = response.data.sort((a: any, b: any) =>
@@ -127,8 +148,12 @@ export class CardsComponent {
           }));
           this.filteredCards = this.eCardsListAry; // Initialize filtered list
         }
+        this.isLoading = false;
       },
-      error: (error) => console.error('Error fetching cards:', error),
+      error: (error: any) => {
+        console.error('Error fetching cards:', error);
+        this.isLoading = false;
+      }
     });
   }
 
@@ -157,14 +182,14 @@ export class CardsComponent {
     dialogRef.afterClosed().subscribe(result => {
       if (result?.delete) {
         this.cardService.deleteMultipleCards([...this.tableChild.selectedRowsItem]).subscribe({
-          next: (response) => {
+          next: (response: any) => {
             this._snackBar.open(response.message, 'Okay', {
               horizontalPosition: 'right',
               verticalPosition: 'top', duration: 3000
             });
             this.fetchCards();
           },
-          error: (error) => {
+          error: (error: any) => {
             this._snackBar.open(error, 'Okay', {
               horizontalPosition: 'right',
               verticalPosition: 'top', duration: 3000
@@ -176,7 +201,7 @@ export class CardsComponent {
   }
   fetchRuleList(): void {
     this.ruleService.getRulesList().subscribe({
-      next: (response) => {
+      next: (response: any) => {
 
         if (!response?.data?.length) return;
 
@@ -215,6 +240,12 @@ export class CardsComponent {
       this.loggedInUser = user;
     });
 
+    const expshownValue = (this.expressionForm.value.Expshown || '').toString();
+    if (!this.isParenthesesBalanced(expshownValue)) {
+      this.snackBar.open('Expression is invalid: unbalanced parentheses.', 'Close', { duration: 3000 });
+      return;
+    }
+
     if (this.expressionForm.invalid) {
       this.snackBar.open('Please fill out all required fields!', 'Close', { duration: 2000 });
       this.expressionForm.markAllAsTouched();
@@ -246,13 +277,28 @@ export class CardsComponent {
       this.updateCard(payload);
     }
   }
-  
+
+  private isParenthesesBalanced(expression: string): boolean {
+    let depth = 0;
+    for (const ch of expression) {
+      if (ch === '(') {
+        depth++;
+      } else if (ch === ')') {
+        depth--;
+        if (depth < 0) {
+          return false;
+        }
+      }
+    }
+    return depth === 0;
+  }
+
   addCard(payload: any) {
-    payload.createdBy = this.loggedInUser.user.userName;
-    payload.updatedBy = this.loggedInUser.user.userName;
+    // payload.createdBy = this.loggedInUser.user.userName;
+    // payload.updatedBy = this.loggedInUser.user.userName;
     payload.ecardName = payload.ecardName.trim();
     this.cardService.addCard(payload).subscribe({
-      next: (response) => {
+      next: (response: any) => {
         this._snackBar.open(response.message, 'Okay', {
           horizontalPosition: 'right',
           verticalPosition: 'top', duration: 3000
@@ -261,7 +307,7 @@ export class CardsComponent {
         this.fetchRuleList();
         this.closeForm();
       },
-      error: (error) => {
+      error: (error: any) => {
         this._snackBar.open(error.message, 'Okay', {
           horizontalPosition: 'right',
           verticalPosition: 'top', duration: 3000
@@ -273,9 +319,9 @@ export class CardsComponent {
   updateCard(payload: any) {
     payload.ecardName = payload.ecardName.trim();
 
-    payload.updatedBy = this.loggedInUser.user.userName;
+    // payload.updatedBy = this.loggedInUser.user.userName;
     this.cardService.updateCard(payload).subscribe({
-      next: (response) => {
+      next: (response: any) => {
         this._snackBar.open(response.message, 'Okay', {
           horizontalPosition: 'right',
           verticalPosition: 'top', duration: 3000
@@ -284,7 +330,7 @@ export class CardsComponent {
         this.fetchRuleList();
         this.closeForm();
       },
-      error: (error) => {
+      error: (error: any) => {
         this._snackBar.open(error.message, 'Okay', {
           horizontalPosition: 'right',
           verticalPosition: 'top', duration: 3000
@@ -318,9 +364,9 @@ export class CardsComponent {
           this.selectedRules.push(selectedRuleObject);
           if (this.combinevalue) {
             this.combinevalue += ` ${logicalOperator} ${selectedRuleObject.expShown}`;
-        } else {
+          } else {
             this.combinevalue = selectedRuleObject.expShown;
-        }
+          }
         }
       }
     } else if (type === 'logicalOperator') {
@@ -403,7 +449,7 @@ export class CardsComponent {
 
       const lastEditValue = this.sequence[this.sequence.length - 1]?.type;
       this.updateUIState(lastEditValue);
-    
+
     }
     else if (event.action === 'delete') {
       this.deleteCard(event.data.ecardId, event.data.CardName);
@@ -439,14 +485,18 @@ export class CardsComponent {
       try {
         const rules = await getRulesList();
         const parameters = await getParameters();
-        rules.forEach((rule) => {
-          if (rule.expShown) {
-            const ruleWithoutParentheses = rule.expShown.replace(/^\(|\)$/g, '');
-            expressionWithPNames = expressionWithPNames.replaceAll(
-              String(rule.eruleId),
-              ruleWithoutParentheses
-            );
+        // Create a map of Rule ID -> Expression for efficient lookup
+        const ruleMap: { [id: string]: string } = {};
+        rules.forEach((rule: any) => {
+          if (rule.eruleId && rule.expShown) {
+            ruleMap[rule.eruleId.toString()] = rule.expShown.replace(/^\(|\)$/g, '');
           }
+        });
+
+        // Use a regex with word boundaries to replace ONLY whole IDs.
+        // This prevents Rule ID "5" from matching the "5" in "18-25".
+        expressionWithPNames = expressionWithPNames.replace(/\b(\d+)\b/g, (match: string) => {
+          return ruleMap[match] || match;
         });
 
         this.validationDialogService.openValidationDialog({
@@ -518,14 +568,14 @@ export class CardsComponent {
           result.push(tempRule.trim()); // Push the accumulated rule
           tempRule = "";
         }
-        result.push(part); 
+        result.push(part);
       } else {
-       
+
         tempRule += (tempRule ? " " : "") + part;
       }
     }
 
-    
+
     if (tempRule) {
       result.push(tempRule.trim());
     }
@@ -640,33 +690,50 @@ export class CardsComponent {
         .some((value: any) => value.toString().toLowerCase().includes(term));
     });
   }
+  deleteCard(id: number, cardName: string) {
 
-  deleteCard(id: number,cardName:string) {
-    const confirmDelete = window.confirm(
-      `Are you sure you want to delete the card: "${cardName}"?`
-    );
-    if (confirmDelete) {
+    const dialogRef = this.dialog.open(DeleteDialogComponent, {
+      data: {
+        title: this.translate.instant('Confirm'),
+        message: this.translate.instant('Are you sure you want to delete the Eligibility Card: "{{name}}"?', { name: cardName })
+      }
+    });
+
+    dialogRef.afterClosed().subscribe(result => {
+
+      if (!result?.delete) return;
+
       this.cardService.deleteCard(id).subscribe({
-        next: (response) => {
+        next: (response: any) => {
+
           this._snackBar.open(response.message, 'Okay', {
             horizontalPosition: 'right',
-            verticalPosition: 'top', duration: 3000
+            verticalPosition: 'top',
+            duration: 3000
           });
-          this.fetchCards();
-          this.fetchRuleList();
-          this.closeForm();
-  
+
+          if (response.isSuccess) {
+            this.fetchCards();
+            this.fetchRuleList();
+            this.closeForm();
+          }
+
         },
-        error: (error) => {
-          this._snackBar.open(error, 'Okay', {
-            horizontalPosition: 'right',
-            verticalPosition: 'top', duration: 3000
-          });
+        error: (error: any) => {
+          this._snackBar.open(
+            error?.error?.message || error.message || 'Something went wrong.',
+            'Okay',
+            {
+              horizontalPosition: 'right',
+              verticalPosition: 'top',
+              duration: 3000
+            }
+          );
         }
-      })
-    }
+      });
+
+    });
   }
-    
   //parseExpressionToSequence(expression: string): { type: string; value: string }[] {
   //  const sequence: { type: string; value: string }[] = [];
   //  const tokens = expression.split(/\s+/); // Split expression into tokens
@@ -785,6 +852,7 @@ export class CardsComponent {
 
   onFileSelected(event: any): void {
     this.selectedFile = event.target.files[0];
+    event.target.value = '';
     if (this.selectedFile) {
       this.importCard(this.selectedFile);
     } else {
@@ -797,13 +865,13 @@ export class CardsComponent {
   }
 
   importCard(selectedFile: File) {
-    this.authService.currentUser$.subscribe((user) => {
-      this.loggedInUser = user;
-  });
+    //   this.authService.currentUser$.subscribe((user) => {
+    //     this.loggedInUser = user;
+    // });
     this.isUploading = true;
     this.message = "Uploading file, please wait...";
-    this.cardService.importCard(selectedFile,this.loggedInUser.user.userName).subscribe({
-      next: (response) => {
+    this.cardService.importCard(selectedFile,).subscribe({
+      next: (response: any) => {
         this.isUploading = false;
         this.fetchCards();
         this.fetchRuleList();
@@ -812,7 +880,7 @@ export class CardsComponent {
           verticalPosition: 'top',
         });
       },
-      error: (error) => {
+      error: (error: any) => {
         this.isUploading = false;
         this._snackBar.open(error.message, 'Okay', {
           horizontalPosition: 'right',
@@ -851,7 +919,9 @@ export class CardsComponent {
   // }
 
   exportCards() {
-    this.cardService.exportCards([...this.tableChild.selectedRowsItem]).subscribe({
+    const selectedIds = [...this.tableChild.selectedRowsItem];
+    const searchTerm = selectedIds.length === 0 ? (this.searchTerm || '').trim() : '';
+    this.cardService.exportCards(selectedIds, searchTerm).subscribe({
       next: (response: Blob) => {
         console.log('Blob resp: ', response);
         const url = window.URL.createObjectURL(response);
@@ -868,7 +938,7 @@ export class CardsComponent {
           verticalPosition: 'top',
         });
       },
-      error: (error) => {
+      error: (error: any) => {
         this._snackBar.open(error.message, 'Okay', {
           duration: 2000,
           horizontalPosition: 'right',
@@ -919,7 +989,7 @@ export class CardsComponent {
         });
       });
     };
-  
+
     const getParameters = (): Promise<any[]> => {
       return new Promise((resolve, reject) => {
         this.parameterService.getParameters().subscribe({
@@ -932,24 +1002,33 @@ export class CardsComponent {
     const processValidation = async () => {
       try {
         const rules = await getRulesList();
-  
-        //rules.forEach((rule) => {
-        //  const ruleWithoutParentheses = rule.expShown.replace(/^\(|\)$/g, '');
-        //  expressionWithPNames = expressionWithPNames.replaceAll(String(rule.eruleId), ruleWithoutParentheses);
-        //});
-        rules.forEach((rule) => {
-          if (rule.expShown) {
-            const ruleWithoutParentheses = rule.expShown.replace(/^\(|\)$/g, '');
-            expressionWithPNames = expressionWithPNames.replaceAll(String(rule.eruleId), ruleWithoutParentheses);
+
+        // Create a map of Rule ID -> Expression for efficient lookup
+        const ruleMap: { [id: string]: string } = {};
+        rules.forEach((rule: any) => {
+          if (rule.eruleId && rule.expShown) {
+            ruleMap[rule.eruleId.toString()] = rule.expShown.replace(/^\(|\)$/g, '');
           }
         });
-  
-        const parameters = await getParameters();
-  
+
+        // Use boundary-safe replacement to expand IDs
+        expressionWithPNames = expressionWithPNames.replace(/\b(\d+)\b/g, (match: string) => {
+          return ruleMap[match] || match;
+        });
+
+        const allParameters = await getParameters();
+
+        // Filter parameters to only show those that appear in the expanded expression
+        const filteredParameters = allParameters.filter((param: any) => {
+          // Check if parameter name exists in the expression as a whole word/token
+          const paramNameRegex = new RegExp(`\\b${param.parameterName}\\b`, 'i');
+          return paramNameRegex.test(expressionWithPNames);
+        });
+
         this.validationDialogService.openValidationDialog({
-          actionType:'form',
+          actionType: 'form',
           expshown: expressionWithPNames,
-          parameters: parameters,
+          parameters: filteredParameters,
           expression: expressionExp,
           validationType: 'ECard',
           valideeId: 0
@@ -962,7 +1041,10 @@ export class CardsComponent {
         });
       }
     };
-  
+
     processValidation();
   }
 }
+
+
+

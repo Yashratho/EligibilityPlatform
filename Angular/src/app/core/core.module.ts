@@ -23,12 +23,13 @@ import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatSortModule } from '@angular/material/sort';
 import { MatInputModule } from '@angular/material/input';
 import { TranslateModule } from '@ngx-translate/core';
-import { MatTooltip } from '@angular/material/tooltip';
+import { MatTooltip, MatTooltipModule } from '@angular/material/tooltip';
 import { SpinnerComponent } from './components/spinner/spinner.component';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { ValidatorDialogComponent } from './components/validator-dialog/validator-dialog.component';
 import { MatDialogModule } from '@angular/material/dialog';
 import { FormsModule } from '@angular/forms';
+import { AutoSortDirective } from './directives/auto-sort.directive';
 
 
 
@@ -64,7 +65,8 @@ import { FormsModule } from '@angular/forms';
     MatTooltip,
     MatProgressSpinnerModule,
     MatDialogModule,
-    FormsModule
+    FormsModule,
+    AutoSortDirective
   ],
   exports: [
     TabinationComponent,
@@ -73,7 +75,8 @@ import { FormsModule } from '@angular/forms';
     SidebarComponent,
     HeaderComponent,
     MatExpansionModule,
-    SpinnerComponent
+    SpinnerComponent,
+    AutoSortDirective
   ]
 })
 export class CoreModule { }

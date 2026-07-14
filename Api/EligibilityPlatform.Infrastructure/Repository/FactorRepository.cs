@@ -1,9 +1,9 @@
-﻿using EligibilityPlatform.Application.Repository;
-using EligibilityPlatform.Domain.Entities;
-using EligibilityPlatform.Infrastructure.Context;
-using Microsoft.AspNetCore.Http;
+using MEligibilityPlatform.Application.Repository;
+using MEligibilityPlatform.Domain.Entities;
+using MEligibilityPlatform.Infrastructure.Context;
+using MEligibilityPlatform.Application.Services.Interface;
 
-namespace EligibilityPlatform.Infrastructure.Repository
+namespace MEligibilityPlatform.Infrastructure.Repository
 {
     /// <summary>
     /// Repository implementation for managing <see cref="Factor"/> entities.
@@ -13,10 +13,12 @@ namespace EligibilityPlatform.Infrastructure.Repository
     /// Initializes a new instance of the <see cref="FactorRepository"/> class.
     /// </remarks>
     /// <param name="context">The database context used for data operations.</param>
-    /// <param name="httpContext">Provides access to the current HTTP context for user-related data.</param>
+    /// <param name="userContext">Provides access to the current HTTP context for user-related data.</param>
     public class FactorRepository(
         EligibilityDbContext context,
-        IHttpContextAccessor httpContext) : Repository<Factor>(context, httpContext), IFactorRepository
+        IUserContextService userContext) : Repository<Factor>(context, userContext), IFactorRepository
     {
     }
 }
+
+

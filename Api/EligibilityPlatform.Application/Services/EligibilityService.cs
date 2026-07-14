@@ -1,16 +1,16 @@
 ﻿using System.ComponentModel.DataAnnotations;
 using System.Data;
 using System.Numerics;
-using AutoMapper;
-using EligibilityPlatform.Application.Services.Inteface;
-using EligibilityPlatform.Application.UnitOfWork;
-using EligibilityPlatform.Domain.Entities;
-using EligibilityPlatform.Domain.Models;
+using MapsterMapper;
+using MEligibilityPlatform.Application.Services.Interface;
+using MEligibilityPlatform.Application.UnitOfWork;
+using MEligibilityPlatform.Domain.Entities;
+using MEligibilityPlatform.Domain.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
-using ValidationResult = EligibilityPlatform.Domain.Models.ValidationResult;
+using ValidationResult = MEligibilityPlatform.Domain.Models.ValidationResult;
 
-namespace EligibilityPlatform.Application.Services
+namespace MEligibilityPlatform.Application.Services
 {
     /// <summary>
     /// Service class for managing eligibility operations.
@@ -113,7 +113,7 @@ namespace EligibilityPlatform.Application.Services
                 PcardId = pCard?.PcardId ?? 0,
                 Expression = pCard?.Expression ?? null,
                 ProductId = pCard?.ProductId ?? 0,
-                EntityId = pCard?.EntityId ?? 0,
+                TenantId = pCard?.TenantId ?? 0,
                 UserId = userId,
                 TransReference = Guid.NewGuid().ToString()[..8],
                 TransactionDate = DateTime.Now,
@@ -261,12 +261,12 @@ namespace EligibilityPlatform.Application.Services
         /// <summary>
         /// Validates an entity based on its type.
         /// </summary>
-        /// <param name="entityIdStr">The entity ID string.</param>
+        /// <param name="tenantIdStr">The entity ID string.</param>
         /// <param name="entities">A collection of entities.</param>
         /// <param name="keyValues">A dictionary of key-value pairs.</param>
         /// <param name="type">The type of entity.</param>
         /// <returns>A <see cref="ValidationResult"/>.</returns>
-        private ValidationResult ValidateEntity(string entityIdStr, IEnumerable<object> entities, Dictionary<int, object> keyValues, string type)
+        private ValidationResult ValidateEntity(string tenantIdStr, IEnumerable<object> entities, Dictionary<int, object> keyValues, string type)
         {
             // Initializes list for validation details
             var validationDetails = new List<ValidationDetail>();
@@ -280,7 +280,7 @@ namespace EligibilityPlatform.Application.Services
                     // Casts entities to Ecard collection
                     var list = (IEnumerable<Ecard>)entities;
                     // Finds Ecard by ID
-                    var eCard = list.FirstOrDefault(x => x.EcardId == int.Parse(entityIdStr));
+                    var eCard = list.FirstOrDefault(x => x.EcardId == int.Parse(tenantIdStr));
                     if (eCard != null)
                     {
                         // Validates the Ecard
@@ -294,7 +294,7 @@ namespace EligibilityPlatform.Application.Services
 
                 case "Card":
                     // Validates rule by ID
-                    var cardResult = ValidateRule(int.Parse(entityIdStr), keyValues);
+                    var cardResult = ValidateRule(int.Parse(tenantIdStr), keyValues);
                     // Sets validation result
                     isValidationPassed = cardResult.IsValidationPassed;
                     // Adds validation details
@@ -308,7 +308,7 @@ namespace EligibilityPlatform.Application.Services
                     foreach (var condition in conditions.OrderByDescending(c => c.ConditionValue!.Length))
                     {
                         // Splits entity ID string by condition value
-                        var facts = entityIdStr.Split([condition.ConditionValue!.ToLower().Replace(" ", "")], StringSplitOptions.None);
+                        var facts = tenantIdStr.Split([condition.ConditionValue!.ToLower().Replace(" ", "")], StringSplitOptions.None);
 
                         // Checks if split resulted in two parts
                         if (facts.Length == 2)
@@ -526,13 +526,13 @@ namespace EligibilityPlatform.Application.Services
             foreach (var pCardId in pCardIdDetails)
             {
                 // Validates eligibility for the product
-                ValidationResult result = await ValidAsync(userId, pCardId.ProductId ?? 0, keyValues);
+                ValidationResult result = await ValidAsync(userId, pCardId.ProductId, keyValues);
 
                 // If validation passed, adds product to best fit list
                 if (result.IsValidationPassed)
                 {
                     // Retrieves product details
-                    var productDetails = _uow.ProductRepository.GetById(pCardId.ProductId ?? 0);
+                    var productDetails = _uow.ProductRepository.GetById(pCardId.ProductId);
                     // Creates best fit product model
                     var bestFitProduct = new BestFitProductModel
                     {

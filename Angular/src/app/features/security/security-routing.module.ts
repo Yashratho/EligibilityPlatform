@@ -2,18 +2,18 @@ import { NgModule } from '@angular/core';
 import { RouterModule, Routes } from '@angular/router';
 import { SecurityComponent } from './security.component';
 import { UserComponent } from './user/user.component';
-import { GroupComponent } from './group/group.component';
 import { RoleComponent } from './role/role.component';
+import { PermissionComponent } from './permission/permission.component';
 import { UserprofileComponent } from './userprofile/userprofile.component';
-import { roleGuard } from '../../core/guards/role/role.guard';
+import { permissionGuard } from '../../core/guards/permission/permission.guard';
 
 const routes: Routes = [
-  {path: '', redirectTo: 'user', pathMatch: 'full' },
+  { path: '', redirectTo: 'user', pathMatch: 'full', data: { title: 'Security' } },
   { path: '', component: SecurityComponent },
-  { path: 'user', component: UserComponent,canActivate: [roleGuard], data: { requiredRoleId: 70 } },
-  { path: 'group', component: GroupComponent,canActivate: [roleGuard], data: { requiredRoleId: 71 }},
-  { path: 'role', component: RoleComponent,canActivate: [roleGuard], data: { requiredRoleId: 72 }},
-  { path: 'userprofile', component: UserprofileComponent }
+  { path: 'user', component: UserComponent, data: { title: 'User Management' } },
+  { path: 'role', component: RoleComponent, data: { title: 'Roles' } },
+  { path: 'permission', component: PermissionComponent, data: { title: 'Permissions' } },
+  { path: 'userprofile', component: UserprofileComponent, data: { title: 'User Profile' } }
 ];
 
 @NgModule({
@@ -21,3 +21,5 @@ const routes: Routes = [
   exports: [RouterModule]
 })
 export class SecurityRoutingModule { }
+
+

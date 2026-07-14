@@ -1,6 +1,6 @@
-﻿using EligibilityPlatform.Domain.Models;
+﻿using MEligibilityPlatform.Domain.Models;
 
-namespace EligibilityPlatform.Application.Services.Inteface
+namespace MEligibilityPlatform.Application.Services.Interface
 {
     /// <summary>
     /// Service interface for list item management operations.
@@ -12,14 +12,14 @@ namespace EligibilityPlatform.Application.Services.Inteface
         /// Retrieves all list items.
         /// </summary>
         /// <returns>A list of <see cref="ListItemModel"/> objects containing all list items.</returns>
-        List<ListItemModel> GetAll();
+        Task<List<ListItemModel>> GetAll(int tenantId);
 
         /// <summary>
         /// Retrieves a specific list item by its identifier.
         /// </summary>
         /// <param name="id">The unique identifier of the list item to retrieve.</param>
         /// <returns>The <see cref="ListItemModel"/> with the specified ID.</returns>
-        ListItemModel GetById(int id);
+        ListItemModel GetById(int id, int tenantId);
 
         /// <summary>
         /// Adds a new list item.
@@ -50,11 +50,12 @@ namespace EligibilityPlatform.Application.Services.Inteface
         Task MultipleDelete(List<int> ids);
 
         /// <summary>
-        /// Exports list items to a stream for the selected list item IDs.
+        /// Exports list items based on standardized selection or filters.
         /// </summary>
-        /// <param name="selectedListItemIds">A list of list item IDs to export.</param>
-        /// <returns>A task that represents the asynchronous operation, containing a stream with the exported list item data.</returns>
-        Task<Stream> ExportListIteam(List<int> selectedListItemIds);
+        /// <param name="tenantId">The unique identifier of the entity.</param>
+        /// <param name="request">The export request containing identifiers or filters.</param>
+        /// <returns>A stream containing the exported list item data.</returns>
+        Task<Stream> ExportListIteam(int tenantId, ExportRequestModel request);
 
         /// <summary>
         /// Imports list items from a file stream.
@@ -62,13 +63,13 @@ namespace EligibilityPlatform.Application.Services.Inteface
         /// <param name="fileStream">The stream containing the list item data to import.</param>
         /// <param name="createdBy">The identifier of the user who initiated the import.</param>
         /// <returns>A task that represents the asynchronous operation, containing a status message string.</returns>
-        Task<string> ImportListIteams(Stream fileStream, string createdBy);
+        Task<string> ImportListIteams(Stream fileStream, string createdBy, int tenantId);
 
         /// <summary>
         /// Downloads a template file for list item import.
         /// </summary>
-        /// <param name="entityId">The unique identifier of the entity for which to download the template.</param>
+        /// <param name="tenantId">The unique identifier of the entity for which to download the template.</param>
         /// <returns>A task that represents the asynchronous operation, containing a byte array with the template file data.</returns>
-        Task<byte[]> DownloadTemplate(int entityId);
+        Task<byte[]> DownloadTemplate(int tenantId);
     }
 }

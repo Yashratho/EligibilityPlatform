@@ -1,12 +1,12 @@
 ﻿using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
-using EligibilityPlatform.Application.Services.Inteface;
-using EligibilityPlatform.Domain.Models;
+using MEligibilityPlatform.Application.Services.Interface;
+using MEligibilityPlatform.Domain.Models;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 
-namespace EligibilityPlatform.Application.Services
+namespace MEligibilityPlatform.Application.Services
 {
     /// <summary>
     /// Provides authentication services for HTTP requests based on API configuration.
@@ -21,7 +21,7 @@ namespace EligibilityPlatform.Application.Services
     public class AuthenticationService(
         IHttpClientFactory httpClientFactory,
         ILogger<AuthenticationService> logger,
-        IUserService userService, IConfiguration configuration) : IAuthenticationService
+      /*  IUserService userService,*/ IConfiguration configuration) : IAuthenticationService
     {
         /// <summary>
         /// The HTTP client factory instance for creating HTTP clients.
@@ -36,7 +36,7 @@ namespace EligibilityPlatform.Application.Services
         /// <summary>
         /// The user service instance for user-related operations.
         /// </summary>
-        private readonly IUserService _userService = userService;
+        //private readonly IUserService _userService = userService;
         /// <summary>
         /// The user service instance for configuration-related operations.
         /// </summary>
@@ -49,7 +49,7 @@ namespace EligibilityPlatform.Application.Services
         /// <param name="apiConfig">The API configuration node model.</param>
         /// <param name="token">The authentication token, if any.</param>
         /// <returns>The authenticated HTTP request message.</returns>
-        public async Task<HttpRequestMessage> AuthenticateRequestAsync(HttpRequestMessage request, NodeModel apiConfig, string token)
+        public async Task<HttpRequestMessage> AuthenticateRequestAsync(HttpRequestMessage request, NodeModel apiConfig, string token, CancellationToken ct = default)
         {
             try
             {
@@ -78,7 +78,7 @@ namespace EligibilityPlatform.Application.Services
 
                     // Applies OAuth2 authentication
                     case "oauth2":
-                        return await ApplyOAuth2AuthAsync(request, authSettings);
+                        return await ApplyOAuth2AuthAsync(request, authSettings, ct);
 
                     // Applies API Key authentication
                     case "apikey":
@@ -136,7 +136,7 @@ namespace EligibilityPlatform.Application.Services
         /// <param name="request">The HTTP request message.</param>
         /// <param name="authSettings">The authentication settings.</param>
         /// <returns>The HTTP request message with OAuth2 Authentication applied.</returns>
-        private async Task<HttpRequestMessage> ApplyOAuth2AuthAsync(HttpRequestMessage request, Dictionary<string, string> authSettings)
+        private async Task<HttpRequestMessage> ApplyOAuth2AuthAsync(HttpRequestMessage request, Dictionary<string, string> authSettings, CancellationToken ct)
         {
             try
             {
@@ -184,12 +184,12 @@ namespace EligibilityPlatform.Application.Services
 
                 // Sends token request to token endpoint
                 var content = new FormUrlEncodedContent(tokenRequest);
-                var tokenResponse = await client.PostAsync(tokenUrl, content);
+                var tokenResponse = await client.PostAsync(tokenUrl, content, ct);
                 // Ensures the token request was successful
                 tokenResponse.EnsureSuccessStatusCode();
 
                 // Parses token response
-                var tokenJson = await tokenResponse.Content.ReadAsStringAsync();
+                var tokenJson = await tokenResponse.Content.ReadAsStringAsync(ct);
                 var tokenData = JsonSerializer.Deserialize<JsonElement>(tokenJson);
 
                 // Extracts access token from response

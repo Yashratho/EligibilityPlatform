@@ -1,17 +1,20 @@
-﻿using System.ComponentModel.DataAnnotations.Schema;
+﻿using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations.Schema;
 using System.Reflection.Metadata;
 
-namespace EligibilityPlatform.Domain.Entities;
+namespace MEligibilityPlatform.Domain.Entities;
 
-public partial class Erule
+public partial class Erule : ITenantEntity
 {
+    [Key]
+    [DatabaseGenerated(DatabaseGeneratedOption.Identity)]
     public int EruleId { get; set; }
 
     public int EruleMasterId { get; set; }
 
     public string Expression { get; set; } = null!;
 
-    public int EntityId { get; set; }
+    public int TenantId { get; set; }
 
     public string? ExpShown { get; set; }
 
@@ -37,7 +40,7 @@ public partial class Erule
 
     public string? Comment { get; set; }
 
-    public virtual Entity? Entity { get; set; }
+    //public virtual Entity? Entity { get; set; }
 
     public virtual EruleMaster? EruleMaster { get; set; }
 

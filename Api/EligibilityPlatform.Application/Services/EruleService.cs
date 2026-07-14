@@ -2,16 +2,16 @@
 using System.ComponentModel;
 using System.Data;
 using System.Text;
-using AutoMapper;
-using EligibilityPlatform.Application.Services.Inteface;
-using EligibilityPlatform.Application.UnitOfWork;
-using EligibilityPlatform.Domain.Entities;
-using EligibilityPlatform.Domain.Models;
+using MapsterMapper;
+using MEligibilityPlatform.Application.Services.Interface;
+using MEligibilityPlatform.Application.UnitOfWork;
+using MEligibilityPlatform.Domain.Entities;
+using MEligibilityPlatform.Domain.Models;
 using Microsoft.EntityFrameworkCore;
 using OfficeOpenXml;
 using LicenseContext = OfficeOpenXml.LicenseContext;
 
-namespace EligibilityPlatform.Application.Services
+namespace MEligibilityPlatform.Application.Services
 {
     /// <summary>
     /// Service class for managing eligibility rules operations.
@@ -24,7 +24,7 @@ namespace EligibilityPlatform.Application.Services
     /// <param name="parameterService">The parameter service instance.</param>
     /// <param name="conditionService">The condition service instance.</param>
     /// <param name="factorService">The factor service instance.</param>
-    public class EruleService(IUnitOfWork uow, IMapper mapper, IParameterService parameterService, IConditionService conditionService, IFactorService factorService) : IEruleService
+    public class EruleService(IUnitOfWork uow, IMapper mapper, IParameterService parameterService, IConditionService conditionService, IFactorService factorService, IExportService exportService) : IEruleService
     {
         /// <summary>
         /// The unit of work instance for database operations.
@@ -53,7 +53,7 @@ namespace EligibilityPlatform.Application.Services
 
         /// <summary>
         /// Adds a new rule to the system. If the rule already exists with the same `EruleName`, `EruleDesc`, `Expression`, 
-        /// `ExpShown`, and `EntityId`, the method will skip adding and no action will be taken.
+        /// `ExpShown`, and `TenantId`, the method will skip adding and no action will be taken.
         /// </summary>
         /// <param name="model">The model containing the rule details to be added.</param>
         /// <returns>Returns a Task representing the asynchronous operation.</returns>
@@ -66,7 +66,7 @@ namespace EligibilityPlatform.Application.Services
                 // Sets the rule name from the model
                 EruleName = model.EruleName,
                 // Sets the entity ID from the model
-                EntityId = model.EntityId,
+                TenantId = model.TenantId,
                 // Sets the creation timestamp to current time
                 CreatedByDateTime = DateTime.Now,
             };
@@ -96,7 +96,7 @@ namespace EligibilityPlatform.Application.Services
 
         /// <summary>
         /// Create a new rule with version.
-        /// `ExpShown`, and `EntityId`, the method will skip adding and no action will be taken.
+        /// `ExpShown`, and `TenantId`, the method will skip adding and no action will be taken.
         /// </summary>
         /// <param name="model">The model containing the rule details to be added.</param>
         /// <returns>Returns a Task representing the asynchronous operation.</returns>
@@ -149,7 +149,7 @@ namespace EligibilityPlatform.Application.Services
         {
             // Retrieves the rule by ID and entity ID, including EruleMaster
             var rule = _uow.EruleRepository.Query().Include(e => e.EruleMaster)
-                .FirstOrDefault(f => f.EruleId == model.EruleId && f.EntityId == model.EntityId) ?? throw new Exception("Rule does not exist.");
+                .FirstOrDefault(f => f.EruleId == model.EruleId && f.TenantId == model.TenantId) ?? throw new Exception("Rule does not exist.");
 
             // Throws exception if rule is already published
             if (rule.IsPublished)
@@ -181,7 +181,7 @@ namespace EligibilityPlatform.Application.Services
         /// <param name="id">The ID of the rule to be deleted.</param>
         /// <returns>A string indicating whether the rule was deleted or why it could not be deleted.</returns>
         /// <exception cref="Exception">Throws an exception if an error occurs during the deletion process.</exception>
-        public async Task<string> Delete(int entityId, int id)
+        public async Task<string> Delete(int tenantId, int id)
         {
             // Initializes the result message
             var resultMessage = "";
@@ -224,15 +224,19 @@ namespace EligibilityPlatform.Application.Services
         /// Retrieves all rules from the system and maps them to a list of `EruleModel` objects.
         /// </summary>
         /// <returns>A list of `EruleModel` objects representing all the rules in the system.</returns>
-        public List<EruleListModel> GetAll(int entityId)
+        /// <summary>
+        /// Retrieves all rules from the system and maps them to a list of `EruleModel` objects.
+        /// </summary>
+        /// <returns>A list of `EruleModel` objects representing all the rules in the system.</returns>
+        public async Task<List<EruleListModel>> GetAll(int tenantId)
         {
             // Performs a join between EruleMaster and Erule repositories
-            var rules = (from master in _uow.EruleMasterRepository.Query().Where(f => f.EntityId == entityId)
-                         join rule in _uow.EruleRepository.Query().Where(f => f.EntityId == entityId)
-                             on master.Id equals rule.EruleMasterId into gj
-                         from rule in gj.DefaultIfEmpty()
-                         select new { master, rule })
-            .ToList() // Materializes the query
+            var rules = (await (from master in _uow.EruleMasterRepository.Query().Where(f => f.TenantId == tenantId)
+                                join rule in _uow.EruleRepository.Query().Where(f => f.TenantId == tenantId)
+                                    on master.Id equals rule.EruleMasterId into gj
+                                from rule in gj.DefaultIfEmpty()
+                                select new { master, rule })
+            .ToListAsync()) // Materializes the query asynchronously
             .Select(x => new EruleListModel
             {
                 // Maps EruleMaster properties
@@ -264,10 +268,10 @@ namespace EligibilityPlatform.Application.Services
         /// </summary>
         /// <param name="id">The ID of the rule to be retrieved.</param>
         /// <returns>An `EruleModel` object representing the rule with the given ID.</returns>
-        public EruleListModel GetById(int entityId, int id)
+        public EruleListModel GetById(int tenantId, int id)
         {
             // Retrieves the rule by ID and entity ID
-            var erule = _uow.EruleRepository.Query().FirstOrDefault(f => f.EruleId == id && f.EntityId == entityId);
+            var erule = _uow.EruleRepository.Query().FirstOrDefault(f => f.EruleId == id && f.TenantId == tenantId) ?? throw new Exception($"Erule with ID {id} not found for tenant {tenantId}");
 
             // Maps the rule to list model
             var model = _mapper.Map<EruleListModel>(erule);
@@ -290,7 +294,7 @@ namespace EligibilityPlatform.Application.Services
         {
             // Retrieves the existing rule by ID and entity ID
             var existingRule = _uow.EruleRepository.Query()
-                .FirstOrDefault(f => f.EruleId == model.EruleId && f.EntityId == model.EntityId) ?? throw new Exception("Original rule not found.");
+                .FirstOrDefault(f => f.EruleId == model.EruleId && f.TenantId == model.TenantId) ?? throw new Exception("Original rule not found.");
 
             // Maps the model to a new Erule entity
             var newRule = _mapper.Map<Erule>(model);
@@ -335,29 +339,29 @@ namespace EligibilityPlatform.Application.Services
         /// Retrieves all rules by EruleMaster ID and entity ID.
         /// </summary>
         /// <param name="eruleMasterId">The EruleMaster ID.</param>
-        /// <param name="entityId">The entity ID.</param>
+        /// <param name="tenantId">The entity ID.</param>
         /// <returns>A list of EruleListModel objects.</returns>
-        public async Task<List<EruleListModel>> GetAllByEruleMasterId(int eruleMasterId, int entityId)
+        public async Task<List<EruleListModel>> GetAllByEruleMasterId(int eruleMasterId, int tenantId)
         {
             // Retrieves and maps rules by EruleMaster ID and entity ID
             return _mapper.Map<List<EruleListModel>>(await _uow.EruleRepository.Query()
-                .Where(x => x.EntityId == entityId && x.EruleMasterId == eruleMasterId).ToListAsync());
+                .Where(x => x.TenantId == tenantId && x.EruleMasterId == eruleMasterId).ToListAsync());
         }
 
         /// <summary>
         /// Publishes a draft rule by assigning the next version number and marking it as not a draft.
         /// </summary>
         /// <param name="draftEruleId">ID of the draft rule to publish.</param>
-        /// <param name="entityId">Entity ID associated with the rule.</param>
-        public async Task PublishDraftAsync(int draftEruleId, int entityId)
+        /// <param name="tenantId">Entity ID associated with the rule.</param>
+        public async Task PublishDraftAsync(int draftEruleId, int tenantId)
         {
             // Retrieves the draft rule by ID and publication status
             var draftRule = _uow.EruleRepository.Query()
-                .FirstOrDefault(x => x.EruleId == draftEruleId && x.IsPublished == true && x.EntityId == entityId) ?? throw new Exception("Draft rule not found.");
+                .FirstOrDefault(x => x.EruleId == draftEruleId && x.IsPublished == true && x.TenantId == tenantId) ?? throw new Exception("Draft rule not found.");
 
             // Gets the maximum version for the entity
             var maxVersion = _uow.EruleRepository.Query()
-               .Where(x => x.EntityId == entityId)
+               .Where(x => x.TenantId == tenantId)
                .Max(x => x.Version);
 
             // Marks the rule as published
@@ -377,16 +381,16 @@ namespace EligibilityPlatform.Application.Services
         }
 
         /// <summary>
-        /// Updates the active status of a specific rule based on EruleId and EntityId.
+        /// Updates the active status of a specific rule based on EruleId and TenantId.
         /// </summary>
         /// <param name="eruleId">The ID of the rule to update.</param>
-        /// <param name="entityId">The Entity ID associated with the rule.</param>
+        /// <param name="tenantId">The Entity ID associated with the rule.</param>
         /// <param name="isActive">New status to set for IsActive.</param>
-        public async Task UpdateStatusAsync(int eruleId, int entityId, bool isActive)
+        public async Task UpdateStatusAsync(int eruleId, int tenantId, bool isActive)
         {
             // Retrieves the rule by ID and entity ID
             var rule = _uow.EruleRepository.Query()
-                .FirstOrDefault(x => x.EruleId == eruleId && x.EntityId == entityId) ?? throw new Exception("Rule not found.");
+                .FirstOrDefault(x => x.EruleId == eruleId && x.TenantId == tenantId) ?? throw new Exception("Rule not found.");
 
             // Sets update timestamp to current UTC time
             rule.UpdatedByDateTime = DateTime.UtcNow;
@@ -405,13 +409,13 @@ namespace EligibilityPlatform.Application.Services
         /// <param name="ids">A list of rule IDs to be deleted.</param>
         /// <returns>A string indicating whether the rules were deleted or why they could not be deleted.</returns>
         /// <exception cref="Exception">Throws an exception if an error occurs during the deletion process.</exception>
-        public async Task<string> RemoveMultiple(int entityId, List<int> ids)
+        public async Task<string> RemoveMultiple(int tenantId, List<int> ids)
         {
             // Initializes the result message
             var resultMessage = "";
 
             // Retrieves all eCards for the entity
-            var eCards = _uow.EcardRepository.Query().Where(f => f.EntityId == entityId);
+            var eCards = _uow.EcardRepository.Query().Where(f => f.TenantId == tenantId);
 
             // Initializes collections for tracking deleted and not deleted rules
             var notDeletedRules = new HashSet<string>();  // Use HashSet to avoid duplicates
@@ -423,7 +427,7 @@ namespace EligibilityPlatform.Application.Services
                 foreach (var id in ids)
                 {
                     // Retrieves the rule by ID and entity ID
-                    var item = _uow.EruleRepository.Query().First(f => f.EruleId == id && f.EntityId == entityId);
+                    var item = _uow.EruleRepository.Query().First(f => f.EruleId == id && f.TenantId == tenantId);
 
                     // Checks if the rule is being used in any eCard
                     var isInUse = eCards.Any(card => card.Expression.Contains(id.ToString()));
@@ -485,12 +489,12 @@ namespace EligibilityPlatform.Application.Services
         /// Imports data from an Excel file, validates the contents, and inserts the valid records into the database.
         /// It skips records with missing required fields, handles duplicate records, and counts the number of inserted, skipped, and duplicate records.
         /// </summary>
-        /// <param name="entityId">The entity identifier for which rules are being imported.</param>
+        /// <param name="tenantId">The entity identifier for which rules are being imported.</param>
         /// <param name="fileStream">The stream of the uploaded Excel file.</param>
         /// <param name="createdBy">The username or identifier of the person who created the records.</param>
         /// <returns>A string message indicating the result of the import operation, including counts of inserted, skipped, and duplicated records.</returns>
         /// <exception cref="Exception">Throws an exception if an error occurs during the import process.</exception>
-        public async Task<string> ImportErule(int entityId, Stream fileStream, string createdBy)
+        public async Task<string> ImportErule(int tenantId, Stream fileStream, string createdBy)
         {
             // Sets the ExcelPackage license context to non-commercial
             ExcelPackage.LicenseContext = LicenseContext.NonCommercial;
@@ -523,14 +527,14 @@ namespace EligibilityPlatform.Application.Services
                 for (int row = 2; row <= rowCount + 1; row++)
                 {
                     // Gets the value from column 1 (RuleName)
-                    var EruleName = worksheet.Cells[row, 1].Text;
+                    var EruleNameStr = worksheet.Cells[row, 1].Text;
                     // Gets the value from column 2 (RuleDescription)
-                    var EruleDesc = worksheet.Cells[row, 2].Text;
+                    var EruleDescStr = worksheet.Cells[row, 2].Text;
                     // Gets the value from column 9 (Expression)
-                    var Expression = worksheet.Cells[row, 9].Text;
+                    var ExpressionStr = worksheet.Cells[row, 9].Text;
 
                     // Checks if any required field is empty
-                    if (string.IsNullOrEmpty(EruleName) || string.IsNullOrEmpty(EruleDesc) || string.IsNullOrEmpty(Expression))
+                    if (string.IsNullOrEmpty(EruleNameStr) || string.IsNullOrEmpty(ExpressionStr))
                     {
                         // Increments the skipped records counter
                         skippedRecordsCount++;
@@ -541,9 +545,10 @@ namespace EligibilityPlatform.Application.Services
                     // Creates a new EruleListModel instance
                     var model = new EruleListModel
                     {
-                        // Sets the Expression property
-                        Expression = Expression,
-                        // Sets the CreatedBy property
+                        EruleName = EruleNameStr,
+                        Description = EruleDescStr,
+                        Expression = ExpressionStr,
+                        ExpShown = ExpressionStr, // Assuming ExpShown is same as expression if not separate
                         CreatedBy = createdBy
                     };
                     // Adds the model to the list
@@ -553,8 +558,21 @@ namespace EligibilityPlatform.Application.Services
                 // Processes each model in the list
                 foreach (var model in models)
                 {
-                    // Checks if an entity with the same ExpShown already exists
-                    var existingEntity = await _uow.EruleRepository.Query().AnyAsync(x => x.EntityId == entityId && x.ExpShown == model.ExpShown);
+                    // Find or verify EruleMasterId
+                    var master = await _uow.EruleMasterRepository.Query()
+                        .FirstOrDefaultAsync(x => x.TenantId == tenantId && x.EruleName == model.EruleName);
+
+                    if (master == null)
+                    {
+                        skippedRecordsCount++;
+                        continue;
+                    }
+
+                    model.EruleMasterId = master.Id;
+
+                    // Checks if an entity with the same ExpShown already exists for this master
+                    var existingEntity = await _uow.EruleRepository.Query()
+                        .AnyAsync(x => x.TenantId == tenantId && x.EruleMasterId == master.Id && x.Expression == model.Expression);
 
                     // If entity already exists
                     if (existingEntity)
@@ -565,16 +583,16 @@ namespace EligibilityPlatform.Application.Services
                         continue;
                     }
 
-                    // Sets the EntityId property
-                    model.EntityId = entityId;
-                    // Sets the UpdatedByDateTime property to current UTC time
-                    model.UpdatedByDateTime = DateTime.UtcNow;
-                    // Sets the CreatedByDateTime property to current UTC time
+                    // Sets the TenantId property
+                    model.TenantId = tenantId;
+                    // Sets audit fields
                     model.CreatedByDateTime = DateTime.UtcNow;
-                    // Sets the UpdatedByDateTime property to current UTC time again
                     model.UpdatedByDateTime = DateTime.UtcNow;
+                    model.UpdatedBy = createdBy;
+
                     // Maps the model to Erule entity and adds it to the repository
-                    _uow.EruleRepository.Add(_mapper.Map<Erule>(model));
+                    var eruleEntity = _mapper.Map<Erule>(model);
+                    _uow.EruleRepository.Add(eruleEntity);
                     // Increments the inserted records counter
                     insertedRecordsCount++;
                 }
@@ -582,29 +600,15 @@ namespace EligibilityPlatform.Application.Services
                 // Commits all changes to the database
                 await _uow.CompleteAsync();
 
-                // Checks if any records were inserted
-                if (insertedRecordsCount > 0)
-                {
-                    // Adds success message with count of inserted records
-                    resultMessage = $"{models.Count} Factor Inserted Successfully.";
-                }
-                // Checks if any records were skipped
-                if (skippedRecordsCount > 0)
-                {
-                    // Adds message about skipped records
-                    resultMessage += $" {skippedRecordsCount} records were not inserted because of missing required field.";
-                }
-                // Checks if any records were duplicates
-                if (dublicatedRecordsCount > 0)
-                {
-                    // Adds message about duplicate records
-                    resultMessage += $" {dublicatedRecordsCount} record already exists.";
-                }
+                // Final combined message
+                resultMessage = $"{insertedRecordsCount} {GlobalcConstants.Created} " +
+                               $"{dublicatedRecordsCount} duplicates skipped, " +
+                               $"{skippedRecordsCount} invalid rows skipped.";
             }
             catch (Exception ex)
             {
                 // Sets error message with exception details
-                resultMessage = "Error On ERule Page = " + ex.Message;
+                resultMessage = $"{GlobalcConstants.GeneralError} Error: {ex.Message}";
             }
             // Returns the result message
             return resultMessage;
@@ -648,17 +652,17 @@ namespace EligibilityPlatform.Application.Services
         /// Downloads an Excel template that contains predefined headers, drop-down lists, and formulas for user input.
         /// It also populates the template with necessary values from external services such as parameters, conditions, and factors.
         /// </summary>
-        /// <param name="entityId">The entity identifier for which the template is being generated.</param>
+        /// <param name="tenantId">The entity identifier for which the template is being generated.</param>
         /// <returns>A byte array representing the Excel template file.</returns>
         /// <exception cref="Exception">Throws an exception if an error occurs during template generation.</exception>
-        public async Task<byte[]> DownloadTemplate(int entityId)
+        public async Task<byte[]> DownloadTemplate(int tenantId)
         {
             // Fetches all parameters for the specified entity
-            List<ParameterListModel> parameter = _parameterService.GetAll(entityId);
+            List<ParameterListModel> parameter = await _parameterService.GetAll(tenantId);
             // Fetches all conditions
             List<ConditionModel> conditions = _conditionService.GetAll();
             // Fetches all factors for the specified entity
-            List<FactorListModel> factors = _factorService.GetAll(entityId);
+            List<FactorListModel> factors = await _factorService.GetAll(tenantId);
 
             // Sets the ExcelPackage license context to non-commercial
             ExcelPackage.LicenseContext = LicenseContext.NonCommercial;
@@ -685,7 +689,7 @@ namespace EligibilityPlatform.Application.Services
             sheet.CodeModule.Code = changeEvent.ToString();
 
             // Defines the header names
-            string[] headers = ["RuleName*", "RuleDescription*", "OpenParenthesis", "ParameterName", "Operator", "Factor", "LogicalOperator", "CloseParenthesis"];
+            string[] headers = ["RuleName*", "RuleDescription", "OpenParenthesis", "ParameterName", "Operator", "Factor", "LogicalOperator", "CloseParenthesis"];
             // Loops through each header and sets it in the first row
             for (int i = 0; i < headers.Length; i++)
             {
@@ -761,14 +765,14 @@ namespace EligibilityPlatform.Application.Services
             // Returns the Excel package as a byte array
             return await Task.FromResult(package.GetAsByteArray());
         }
-        public async Task<byte[]> DownloadTemplateEruleMaster(int entityId)
+        public async Task<byte[]> DownloadTemplateEruleMaster(int tenantId)
         {
             // Fetches all parameters for the specified entity
-            _ = _parameterService.GetAll(entityId);
+            _ = await _parameterService.GetAll(tenantId);
             // Fetches all conditions
             _ = _conditionService.GetAll();
             // Fetches all factors for the specified entity
-            _ = _factorService.GetAll(entityId);
+            _ = await _factorService.GetAll(tenantId);
 
             // Sets the ExcelPackage license context to non-commercial
             ExcelPackage.LicenseContext = LicenseContext.NonCommercial;
@@ -795,7 +799,7 @@ namespace EligibilityPlatform.Application.Services
             sheet.CodeModule.Code = changeEvent.ToString();
 
             // Defines the header names
-            string[] headers = ["RuleName*", "RuleDescription*", "IsActive*"];
+            string[] headers = ["RuleName*", "RuleDescription", "IsActive*"];
             // Loops through each header and sets it in the first row
             for (int i = 0; i < headers.Length; i++)
             {
@@ -1055,7 +1059,7 @@ namespace EligibilityPlatform.Application.Services
                 validation.Error = "Please select a valid option.";
             }
         }
-        public async Task<string> ImportEruleMaster(int entityId, Stream fileStream, string createdBy)
+        public async Task<string> ImportEruleMaster(int tenantId, Stream fileStream, string createdBy)
         {
             ExcelPackage.LicenseContext = LicenseContext.NonCommercial;
             using var package = new ExcelPackage(fileStream);
@@ -1068,7 +1072,7 @@ namespace EligibilityPlatform.Application.Services
             string[] expectedHeaders =
             [
         "RuleName*",
-        "RuleDescription*",
+        "RuleDescription",
         "IsActive*"
     ];
 
@@ -1097,6 +1101,7 @@ namespace EligibilityPlatform.Application.Services
                 return "Uploaded file is empty.";
 
             int inserted = 0, skipped = 0, duplicate = 0;
+            var resultMessage = "";
             var models = new List<EruleMaster>();
             HashSet<string> excelDuplicateCheck = [];
 
@@ -1109,7 +1114,7 @@ namespace EligibilityPlatform.Application.Services
                     string isActiveStr = worksheet.Cells[row, 3].Text.Trim();
 
                     // Excel-level duplicate prevention
-                    string excelKey = $"{ruleName?.ToLower()}_{entityId}";
+                    string excelKey = $"{ruleName?.ToLower()}_{tenantId}";
                     if (excelDuplicateCheck.Contains(excelKey))
                     {
                         skipped++;
@@ -1118,7 +1123,7 @@ namespace EligibilityPlatform.Application.Services
                     excelDuplicateCheck.Add(excelKey);
 
                     // Required field validation
-                    if (string.IsNullOrEmpty(ruleName) || string.IsNullOrEmpty(ruleDesc) || string.IsNullOrEmpty(isActiveStr))
+                    if (string.IsNullOrEmpty(ruleName) || string.IsNullOrEmpty(isActiveStr))
                     {
                         skipped++;
                         continue;
@@ -1138,7 +1143,7 @@ namespace EligibilityPlatform.Application.Services
                         EruleName = ruleName,
                         EruleDesc = ruleDesc,
                         IsActive = isActive,
-                        EntityId = entityId,
+                        TenantId = tenantId,
                         CreatedBy = createdBy,
                         CreatedByDateTime = DateTime.UtcNow,
                         UpdatedBy = createdBy,
@@ -1152,7 +1157,7 @@ namespace EligibilityPlatform.Application.Services
                 foreach (var model in models)
                 {
                     bool exists = await _uow.EruleMasterRepository.Query()
-                        .AnyAsync(x => x.EntityId == entityId && x.EruleName == model.EruleName);
+                        .AnyAsync(x => x.TenantId == tenantId && x.EruleName == model.EruleName);
 
                     if (exists)
                     {
@@ -1167,94 +1172,63 @@ namespace EligibilityPlatform.Application.Services
                 await _uow.CompleteAsync();
 
                 // Final combined message
-                List<string> messages = [];
-
-                if (inserted > 0)
-                    messages.Add($"{inserted} record{(inserted > 1 ? "s" : "")} inserted successfully");
-
-                if (skipped > 0)
-                    messages.Add($"{skipped} record{(skipped > 1 ? "s were" : " was")} skipped due to missing required fields");
-
-                if (duplicate > 0)
-                    messages.Add($"{duplicate} duplicate record{(duplicate > 1 ? "s" : "")} found");
-
-                return messages.Count > 0
-                    ? string.Join(". ", messages) + "."
-                    : "No new records to insert.";
+                resultMessage = $"{inserted} {GlobalcConstants.Created} " +
+                               $"{duplicate} duplicates skipped, " +
+                               $"{skipped} invalid rows skipped.";
             }
             catch (Exception ex)
             {
-                return "Error on ERuleMaster page: " + ex.Message;
+                return $"{GlobalcConstants.GeneralError} Error: {ex.Message}";
             }
+            return resultMessage;
         }
 
         /// <summary>
         /// Exports a list of selected eRules from the database into an Excel file, with each rule's details in a separate row.
         /// </summary>
-        /// <param name="entityId">The entity identifier for which rules are being exported.</param>
+        /// <param name="tenantId">The entity identifier for which rules are being exported.</param>
         /// <param name="selectedEruleIds">A list of eRule IDs to be exported.</param>
         /// <returns>A stream containing the Excel file with the selected eRules.</returns>
         /// <exception cref="Exception">Throws an exception if an error occurs during the export process.</exception>
-        public async Task<Stream> ExportErule(int entityId, List<int> selectedEruleIds)
+        private readonly IExportService _exportService = exportService;
+
+        /// <summary>
+        /// Exports erules based on standardized selection or filters.
+        /// </summary>
+        public async Task<Stream> ExportErule(int tenantId, ExportRequestModel request)
         {
-            // Queries the eRules for the specified entity
-            var Erules = from erule in _uow.EruleRepository.Query().Where(f => f.EntityId == entityId)
-                         select new EruleModelDescription
-                         {
-                             EruleId = erule.EruleId,
-                             ExpShown = erule.ExpShown,
-                             Expression = erule.Expression
-                         };
+            var query = _uow.EruleMasterRepository.Query().Where(f => f.TenantId == tenantId);
 
-            // Checks if specific eRule IDs were provided
-            if (selectedEruleIds != null && selectedEruleIds.Count > 0)
+            // Apply standardized Export logic: Selected -> Filtered -> All
+            if (request.HasSelection)
             {
-                // Filters the query to only include the selected IDs
-                Erules = Erules.Where(query => selectedEruleIds.Contains(query.EruleId));
+                query = query.Where(q => request.SelectedIds!.Contains(q.Id));
+            }
+            else if (!string.IsNullOrWhiteSpace(request.SearchTerm))
+            {
+                string search = request.SearchTerm.ToLower();
+                query = query.Where(q =>
+                    (q.EruleName != null && q.EruleName.Contains(search)) ||
+                    (q.EruleDesc != null && q.EruleDesc.Contains(search))
+                );
             }
 
-            // Executes the query and gets the results as a list
-            var Erule = await Erules.ToListAsync();
-            // Maps the results to EruleModelDescription objects
-            var models = _mapper.Map<List<EruleModelDescription>>(Erule);
-            // Sets the ExcelPackage license context to non-commercial
-            ExcelPackage.LicenseContext = LicenseContext.NonCommercial;
-            // Creates a new ExcelPackage instance
-            using var package = new ExcelPackage();
-            // Adds a new worksheet named "Erules"
-            var worksheet = package.Workbook.Worksheets.Add("Erules");
-
-            // Gets the properties of the EruleModelDescription type
-            var properties = typeof(EruleModelDescription).GetProperties();
-            // Loops through each property and sets it as a header
-            for (int col = 0; col < properties.Length; col++)
+            var masters = await query.ToListAsync();
+            var data = masters.Select(m => new RuleExportRow
             {
-                worksheet.Cells[1, col + 1].Value = properties[col].Name;
-            }
+                EruleId = m.Id,
+                RuleName = m.EruleName,
+                RuleDescription = m.EruleDesc,
+                IsActive = m.IsActive,
+                CreatedBy = m.CreatedBy,
+                CreatedByDateTime = m.CreatedByDateTime,
+                UpdatedBy = m.UpdatedBy,
+                UpdatedByDateTime = m.UpdatedByDateTime
+            }).ToList();
 
-            // Loops through each model
-            for (int row = 0; row < models.Count; row++)
-            {
-                // Loops through each property
-                for (int col = 0; col < properties.Length; col++)
-                {
-                    // Sets the property value in the worksheet
-                    worksheet.Cells[row + 2, col + 1].Value = properties[col].GetValue(models[row]);
-                }
-            }
-
-            // Auto-fits all columns in the worksheet
-            worksheet.Cells.AutoFitColumns();
-
-            // Creates a memory stream
-            var memoryStream = new MemoryStream();
-            // Saves the Excel package to the memory stream
-            package.SaveAs(memoryStream);
-            // Resets the stream position to the beginning
-            memoryStream.Position = 0;
-
-            // Returns the memory stream
-            return memoryStream;
+            return await _exportService.ExportToExcel(data, "Rules");
         }
+
+
     }
 }

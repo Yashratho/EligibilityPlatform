@@ -4,17 +4,17 @@ using System.Formats.Asn1;
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
-using AutoMapper;
+using MapsterMapper;
 using CsvHelper;
-using EligibilityPlatform.Application.Services.Inteface;
-using EligibilityPlatform.Application.UnitOfWork;
-using EligibilityPlatform.Domain.Entities;
-using EligibilityPlatform.Domain.Models;
+using MEligibilityPlatform.Application.Services.Interface;
+using MEligibilityPlatform.Application.UnitOfWork;
+using MEligibilityPlatform.Domain.Entities;
+using MEligibilityPlatform.Domain.Models;
 using Microsoft.EntityFrameworkCore;
 using OfficeOpenXml;
 using LicenseContext = OfficeOpenXml.LicenseContext;
 
-namespace EligibilityPlatform.Application.Services
+namespace MEligibilityPlatform.Application.Services
 {
     /// <summary>
     /// Service class for managing Pcard (Product Card) records.
@@ -26,7 +26,7 @@ namespace EligibilityPlatform.Application.Services
     /// <param name="mapper">The AutoMapper instance.</param>
     /// <param name="ecardService">The ecard service instance.</param>
     /// <param name="productService">The product service instance.</param>
-    public partial class PcardService(IUnitOfWork uow, IMapper mapper, IEcardService ecardService, IProductService productService) : IPcardService
+    public partial class PcardService(IUnitOfWork uow, IMapper mapper, IExportService exportService, IEcardService ecardService, IProductService productService) : IPcardService
     {
         /// <summary>
         /// The unit of work instance for database operations.
@@ -58,7 +58,7 @@ namespace EligibilityPlatform.Application.Services
             // Initialize result message
             var resultMessage = "";
             // Get existing Pcards with same product and entity
-            var products = _uow.PcardRepository.Query().Where(f => f.ProductId == model.ProductId && f.EntityId == model.EntityId).ToList();
+            var products = _uow.PcardRepository.Query().Where(f => f.ProductId == model.ProductId && f.TenantId == model.TenantId).ToList();
             // Handle null product ID
             model.ProductId = model.ProductId == 0 ? (int?)null : model.ProductId;
             // Map model to entity
@@ -98,13 +98,13 @@ namespace EligibilityPlatform.Application.Services
         /// <summary>
         /// Deletes a Pcard record by its entity ID and Pcard ID.
         /// </summary>
-        /// <param name="entityId">The entity ID.</param>
+        /// <param name="tenantId">The entity ID.</param>
         /// <param name="id">The Pcard ID to delete.</param>
         /// <returns>A task representing the asynchronous operation.</returns>
-        public async Task Delete(int entityId, int id)
+        public async Task Delete(int tenantId, int id)
         {
             // Find Pcard by ID and entity
-            var Item = _uow.PcardRepository.Query().First(f => f.PcardId == id && f.EntityId == entityId);
+            var Item = _uow.PcardRepository.Query().First(f => f.PcardId == id && f.TenantId == tenantId);
             // Remove entity from repository
             _uow.PcardRepository.Remove(Item);
             // Commit changes to database
@@ -114,12 +114,12 @@ namespace EligibilityPlatform.Application.Services
         /// <summary>
         /// Gets all Pcard records for a specific entity.
         /// </summary>
-        /// <param name="entityId">The entity ID.</param>
+        /// <param name="tenantId">The entity ID.</param>
         /// <returns>A list of PcardListModel representing all records for the entity.</returns>
-        public List<PcardListModel> GetAll(int entityId)
+        public List<PcardListModel> GetAll(int tenantId)
         {
             // Get Pcards by entity ID
-            var pcard = _uow.PcardRepository.Query().Where(f => f.EntityId == entityId);
+            var pcard = _uow.PcardRepository.GetAllByTenantId(tenantId);
             // Map entities to models and return
             return _mapper.Map<List<PcardListModel>>(pcard);
         }
@@ -127,13 +127,13 @@ namespace EligibilityPlatform.Application.Services
         /// <summary>
         /// Gets a Pcard record by its entity ID and Pcard ID.
         /// </summary>
-        /// <param name="entityId">The entity ID.</param>
+        /// <param name="tenantId">The entity ID.</param>
         /// <param name="id">The Pcard ID to retrieve.</param>
         /// <returns>The PcardListModel for the specified entity and Pcard ID.</returns>
-        public PcardListModel GetById(int entityId, int id)
+        public PcardListModel GetById(int tenantId, int id)
         {
             // Find Pcard by ID and entity
-            var pcard = _uow.PcardRepository.Query().First(f => f.PcardId == id && f.EntityId == entityId);
+            var pcard = _uow.PcardRepository.Query().First(f => f.PcardId == id && f.TenantId == tenantId);
             // Map entity to model and return
             return _mapper.Map<PcardListModel>(pcard);
         }
@@ -146,7 +146,7 @@ namespace EligibilityPlatform.Application.Services
         public async Task Update(PcardUpdateModel model)
         {
             // Find existing Pcard by ID and entity
-            var Item = await _uow.PcardRepository.Query().FirstOrDefaultAsync(f => f.PcardId == model.PcardId && f.EntityId == model.EntityId);
+            var Item = await _uow.PcardRepository.Query().FirstOrDefaultAsync(f => f.PcardId == model.PcardId && f.TenantId == model.TenantId);
             // Check if product is already associated with another Pcard
             var existProduct = _uow.PcardRepository.Query().Any(p => p.ProductId == model.ProductId && p.PcardId != model.PcardId);
             // Initialize result message
@@ -175,89 +175,59 @@ namespace EligibilityPlatform.Application.Services
         /// <summary>
         /// Exports selected Pcard records to an Excel file.
         /// </summary>
-        /// <param name="entityId">The entity ID.</param>
+        /// <param name="tenantId">The entity ID.</param>
         /// <param name="selectedPcardIds">A list of selected Pcard IDs to export.</param>
         /// <returns>A task that represents the asynchronous operation, with a stream containing the exported Excel file.</returns>
-        public async Task<Stream> ExportPCards(int entityId, List<int> selectedPcardIds)
+        private readonly IExportService _exportService = exportService;
+
+        /// <summary>
+        /// Exports PCard records based on standardized selection or filters.
+        /// </summary>
+        public async Task<Stream> ExportPCards(int tenantId, ExportRequestModel request)
         {
-            // Query Pcards with joins to related entities
-            var Pcards = from pcard in _uow.PcardRepository.Query()
-                         join product in _uow.ProductRepository.Query()
-                         on pcard.ProductId equals product.ProductId
-                         join entity in _uow.EntityRepository.Query()
-                         on pcard.EntityId equals entity.EntityId into entityGroup
-                         from entity in entityGroup.DefaultIfEmpty() // LEFT JOINs
-                         where pcard.EntityId == entityId && product.EntityId == entityId && entity.EntityId == entityId
-                         select new PcardCsvModel
-                         {
-                             PcardId = pcard.PcardId,
-                             PcardName = pcard.PcardName,
-                             PcardDesc = pcard.PcardDesc,
-                             Expression = pcard.Expression,
-                             //EntityId = pcard.EntityId,
-                             //EntityName = entity != null ? entity.EntityName : null,
-                             ProductId = pcard.ProductId,
-                             ProductName = product.ProductName,
-                             Expshown = pcard.Expshown,
-                             Pstatus = pcard.Pstatus
-                         };
+            var pCardsQuery = from pcard in _uow.PcardRepository.Query()
+                              join product in _uow.ProductRepository.Query()
+                              on pcard.ProductId equals product.ProductId
+                              where pcard.TenantId == tenantId && product.TenantId == tenantId
+                              select new PcardCsvModel
+                              {
+                                  PcardId = pcard.PcardId,
+                                  PcardName = pcard.PcardName,
+                                  PcardDesc = pcard.PcardDesc,
+                                  Expression = pcard.Expression,
+                                  ProductId = pcard.ProductId,
+                                  ProductName = product.ProductName,
+                                  Expshown = pcard.Expshown,
+                                  Pstatus = pcard.Pstatus
+                              };
 
-            // If selectedEntityIds is not null and contains items, filter by IDs
-            if (selectedPcardIds != null && selectedPcardIds.Count > 0)
+            // Apply standardized Export logic: Selected -> Filtered -> All
+            if (request.HasSelection)
             {
-                // Filter by selected Pcard IDs
-                Pcards = Pcards.Where(query => selectedPcardIds.Contains(query.PcardId));
+                pCardsQuery = pCardsQuery.Where(q => request.SelectedIds!.Contains(q.PcardId));
+            }
+            else if (!string.IsNullOrWhiteSpace(request.SearchTerm))
+            {
+                string search = request.SearchTerm.ToLower();
+                pCardsQuery = pCardsQuery.Where(q =>
+                    (q.PcardName != null && q.PcardName.Contains(search)) ||
+                    (q.ProductName != null && q.ProductName.Contains(search))
+                );
             }
 
-            // Execute query and get results
-            var PCards = await Pcards.ToListAsync();
-            // Map entities to CSV models
-            var models = _mapper.Map<List<PcardCsvModel>>(PCards);
+            var entities = await pCardsQuery.ToListAsync();
+            var models = _mapper.Map<List<PcardCsvModel>>(entities);
 
-            // Set Excel license context
-            ExcelPackage.LicenseContext = LicenseContext.NonCommercial;
-            // Create new Excel package
-            using var package = new ExcelPackage();
-            // Add worksheet
-            var worksheet = package.Workbook.Worksheets.Add("Pcard");
-
-            // Get properties of CSV model
-            var properties = typeof(PcardCsvModel).GetProperties();
-            // Add headers to worksheet
-            for (int col = 0; col < properties.Length; col++)
-            {
-                worksheet.Cells[1, col + 1].Value = properties[col].Name;
-            }
-
-            // Add data to worksheet
-            for (int row = 0; row < models.Count; row++)
-            {
-                for (int col = 0; col < properties.Length; col++)
-                {
-                    worksheet.Cells[row + 2, col + 1].Value = properties[col].GetValue(models[row]);
-                }
-            }
-
-            // Auto-fit columns
-            worksheet.Cells.AutoFitColumns();
-
-            // Create memory stream
-            var memoryStream = new MemoryStream();
-            // Save package to stream
-            package.SaveAs(memoryStream);
-            // Reset stream position
-            memoryStream.Position = 0;
-            // Return stream
-            return memoryStream;
+            return await _exportService.ExportToExcel(models, "Pcard");
         }
 
         /// <summary>
         /// Imports Pcard records from a CSV file into the database.
         /// </summary>
-        /// <param name="entityId">The entity ID.</param>
+        /// <param name="tenantId">The entity ID.</param>
         /// <param name="fileStream">The file stream containing the CSV data to import.</param>
         /// <returns>A task representing the asynchronous operation.</returns>
-        public async Task ImportEntities(int entityId, Stream fileStream)
+        public async Task ImportEntities(int tenantId, Stream fileStream)
         {
             // Create stream reader
             using var reader = new StreamReader(fileStream);
@@ -270,7 +240,7 @@ namespace EligibilityPlatform.Application.Services
             foreach (var model in models)
             {
                 // Set entity ID
-                model.EntityId = entityId;
+                model.TenantId = tenantId;
                 // Map model to entity
                 var entity = _mapper.Map<Pcard>(model);
                 // Add entity to repository
@@ -284,16 +254,16 @@ namespace EligibilityPlatform.Application.Services
         /// <summary>
         /// Removes multiple Pcard records by their IDs for a specific entity.
         /// </summary>
-        /// <param name="entityId">The entity ID.</param>
+        /// <param name="tenantId">The entity ID.</param>
         /// <param name="ids">A list of Pcard IDs to remove.</param>
         /// <returns>A task representing the asynchronous operation.</returns>
-        public async Task RemoveMultiple(int entityId, List<int> ids)
+        public async Task RemoveMultiple(int tenantId, List<int> ids)
         {
             // Process each ID
             foreach (var id in ids)
             {
                 // Find Pcard by ID and entity
-                var item = _uow.PcardRepository.Query().First(f => f.PcardId == id && f.EntityId == entityId);
+                var item = _uow.PcardRepository.Query().First(f => f.PcardId == id && f.TenantId == tenantId);
                 if (item != null)
                 {
                     // Remove entity from repository
@@ -307,11 +277,11 @@ namespace EligibilityPlatform.Application.Services
         /// <summary>
         /// Imports Pcard records from an Excel file into the database.
         /// </summary>
-        /// <param name="entityId">The entity ID.</param>
+        /// <param name="tenantId">The entity ID.</param>
         /// <param name="fileStream">The file stream containing the Excel data to import.</param>
         /// <param name="createdBy">The user who is performing the import operation.</param>
         /// <returns>A task that represents the asynchronous operation, with a string message describing the result.</returns>
-        public async Task<string> ImportPCards(int entityId, Stream fileStream, string createdBy)
+        public async Task<string> ImportPCards(int tenantId, Stream fileStream, string createdBy)
         {
             ExcelPackage.LicenseContext = LicenseContext.NonCommercial;
 
@@ -330,7 +300,7 @@ namespace EligibilityPlatform.Application.Services
             // Define expected headers
             string[] requiredHeaders = [
                 "StreamCardName*",
-        "StreamCardDescription*",
+        "StreamCardDescription",
         "StreamName*",
         "StreamId*",
         "ExpressionShown*"
@@ -350,7 +320,7 @@ namespace EligibilityPlatform.Application.Services
             try
             {
                 if (rowCount <= 0)
-                    return "Stream Card Page = Uploaded File PCards sheet is empty.";
+                    return "Product Card Page = Uploaded File PCards sheet is empty.";
 
                 // Read rows
                 for (int row = 2; row <= rowCount + 1; row++)
@@ -363,7 +333,6 @@ namespace EligibilityPlatform.Application.Services
 
                     // Validate required fields
                     if (string.IsNullOrWhiteSpace(PcardName) ||
-                        string.IsNullOrWhiteSpace(PcardDesc) ||
                         string.IsNullOrWhiteSpace(ProductName) ||
                         string.IsNullOrWhiteSpace(ProductIdText) ||
                         string.IsNullOrWhiteSpace(ExpressionShown))
@@ -382,9 +351,9 @@ namespace EligibilityPlatform.Application.Services
 
                     // Check product exists
                     var product = await _uow.ProductRepository.Query()
-.Where(p => p.ProductName != null &&
-       p.ProductName.ToLower() == ProductName.ToLower())
-.FirstOrDefaultAsync();
+                    .Where(p => p.ProductName != null &&
+                           p.ProductName == ProductName)
+                    .FirstOrDefaultAsync();
 
                     if (product == null)
                     {
@@ -397,6 +366,7 @@ namespace EligibilityPlatform.Application.Services
                     var alreadyExist = _uow.PcardRepository.Query().Any(p => p.ProductId == productId);
                     if (alreadyExist)
                     {
+                        duplicatedRecordsCount++;
                         resultMessage += $"Stream '{ProductName}' for Stream Card '{PcardName}' is already associated with another Stream Card. ";
                         continue;
                     }
@@ -410,7 +380,7 @@ namespace EligibilityPlatform.Application.Services
                         CreatedBy = createdBy,
                         UpdatedBy = createdBy,
                         ProductId = productId,
-                        EntityId = entityId
+                        TenantId = tenantId
                     });
                 }
 
@@ -438,19 +408,16 @@ namespace EligibilityPlatform.Application.Services
 
                 await _uow.CompleteAsync();
 
-                // Build result message
-                if (insertedRecordsCount > 0)
-                    resultMessage += $" Stream Card Page = {insertedRecordsCount} Stream Card(s) inserted successfully.";
-
-                if (skippedRecordsCount > 0)
-                    resultMessage += $" Stream Card Page = {skippedRecordsCount} record(s) skipped due to missing/invalid data or expression.";
-
-                if (duplicatedRecordsCount > 0)
-                    resultMessage += $" Stream Card Page = {duplicatedRecordsCount} record(s) already exist.";
+                // Final combined message
+                var summary = $"{insertedRecordsCount} {GlobalcConstants.Created} " +
+                                $"{duplicatedRecordsCount} duplicates skipped, " +
+                                $"{skippedRecordsCount} invalid rows skipped.";
+                
+                resultMessage = string.IsNullOrWhiteSpace(resultMessage) ? summary : $"{summary} Errors: {resultMessage}";
             }
             catch (Exception ex)
             {
-                resultMessage = "Error On Stream Card Page = " + ex.Message;
+                resultMessage = $"{GlobalcConstants.GeneralError} Error: {ex.Message}";
             }
 
             return resultMessage;
@@ -519,6 +486,10 @@ namespace EligibilityPlatform.Application.Services
         /// <returns>The number of rows with data.</returns>
         private static int GetRowCount(ExcelWorksheet worksheet)
         {
+            if (worksheet.Dimension == null)
+            {
+                return 0;
+            }
             // Get last row in worksheet
             int lastRow = worksheet.Dimension.End.Row;
             // Initialize row count
@@ -549,13 +520,13 @@ namespace EligibilityPlatform.Application.Services
         /// <summary>
         /// Downloads an Excel template for Pcard records.
         /// </summary>
-        /// <param name="entityId">The entity ID for which to generate the template.</param>
+        /// <param name="tenantId">The entity ID for which to generate the template.</param>
         /// <returns>A task that represents the asynchronous operation, with the Excel file as a byte array.</returns>
-        public async Task<byte[]> DownloadTemplate(int entityId)
+        public async Task<byte[]> DownloadTemplate(int tenantId)
         {
             // Fetch all ecards and products for the entity
-            List<EcardListModel> ecard = _ecardService.GetAll(entityId);
-            List<ProductListModel> product = _productService.GetAll(entityId);
+            List<EcardListModel> ecard = await _ecardService.GetAll(tenantId);
+            List<ProductListModel> product = await _productService.GetAll(tenantId);
 
             // Set EPPlus license context
             ExcelPackage.LicenseContext = LicenseContext.NonCommercial;
@@ -590,7 +561,7 @@ namespace EligibilityPlatform.Application.Services
             string[] headers =
      [
     "StreamCardName*",
-    "StreamCardDescription*",
+    "StreamCardDescription",
     "StreamName*",
     "StreamId*",
     "ExpressionShown*"

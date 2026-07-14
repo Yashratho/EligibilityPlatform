@@ -1,17 +1,17 @@
 ﻿using System.ComponentModel.DataAnnotations;
 
-namespace EligibilityPlatform.Domain.Entities;
+namespace MEligibilityPlatform.Domain.Entities;
 
-public partial class NodeApi
+public partial class NodeApi : ITenantEntity
 {
     [Key]
     public int Apiid { get; set; }
 
-    public string? Apiname { get; set; }
+    public string Apiname { get; set; } = string.Empty;
 
     public string? Apidesc { get; set; }
 
-    public int? NodeId { get; set; }
+    public int NodeId { get; set; }
 
     public string? BinaryXml { get; set; }
 
@@ -23,7 +23,7 @@ public partial class NodeApi
 
     public DateTime UpdatedByDateTime { get; set; }
 
-    public string? CreatedBy { get; set; }
+    public string CreatedBy { get; set; } = string.Empty;
 
     public DateTime CreatedByDateTime { get; set; }
 
@@ -37,6 +37,7 @@ public partial class NodeApi
 
     public string RequestBody { get; set; } = null!;
 
+    public int TenantId { get; set; }
 
     public string RequestParameters { get; set; } = null!;
     public string ResponseFormate { get; set; } = string.Empty;

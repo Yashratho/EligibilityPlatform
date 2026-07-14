@@ -1,9 +1,10 @@
-﻿using EligibilityPlatform.Application.Attributes;
-using EligibilityPlatform.Application.Services.Inteface;
-using EligibilityPlatform.Domain.Models;
+﻿using MEligibilityPlatform.Application.Constants;
+using MEligibilityPlatform.Application.Services.Interface;
+using MEligibilityPlatform.Domain.Models;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
-namespace EligibilityPlatform.Controllers
+namespace MEligibilityPlatform.Controllers
 {
     /// <summary>
     /// API controller for managing node API operations.
@@ -23,17 +24,18 @@ namespace EligibilityPlatform.Controllers
         /// </summary>
         /// <returns>An <see cref="IActionResult"/> containing a list of <see cref="NodeApiListModel"/> objects.</returns>
         /// 
-        [RequireRole("View Integration screen")]
+        [Authorize(Policy = Permissions.NodeApi.View)]
 
         [HttpGet("getall")]
         public IActionResult Get()
         {
+            var tenantId = User.GetTenantId();
             // Retrieves all node API records
-            List<NodeApiListModel> result = _nodeApiService.GetAll();
+            List<NodeApiListModel> result = _nodeApiService.GetAll(tenantId);
             // Returns success response with the retrieved data
             return Ok(new ResponseModel { IsSuccess = true, Data = result, Message = GlobalcConstants.Success });
         }
-        [RequireRole("Edit API")]
+        [Authorize(Policy = Permissions.NodeApi.Edit)]
 
         [HttpPut("updatestatus")]
         public async Task<IActionResult> UpdateStatusAsync(int Apiid, bool Isactive)
@@ -49,13 +51,14 @@ namespace EligibilityPlatform.Controllers
         /// <param name="id">The unique identifier of the node API record.</param>
         /// <returns>An <see cref="IActionResult"/> containing the <see cref="NodeApiListModel"/> if found; otherwise, not found.</returns>
         /// 
-        [RequireRole("View Integration screen")]
+        [Authorize(Policy = Permissions.NodeApi.View)]
 
         [HttpGet("{id}")]
         public IActionResult Get(int id)
         {
+            var tenantId = User.GetTenantId();
             // Retrieves a node API record by ID
-            var result = _nodeApiService.GetById(id);
+            var result = _nodeApiService.GetById(id, tenantId);
             // Checks if the record was found
             if (result != null)
             {
@@ -75,12 +78,14 @@ namespace EligibilityPlatform.Controllers
         /// <param name="nodeApi">The <see cref="NodeApiCreateOrUpdateModel"/> to add.</param>
         /// <returns>An <see cref="IActionResult"/> indicating the result of the operation.</returns>
         /// 
-        [RequireRole("Add new API")]
+        [Authorize(Policy = Permissions.NodeApi.Create)]
 
         [HttpPost]
         public async Task<IActionResult> Post(NodeApiCreateOrUpdateModel nodeApi)
         {
-            var userName = User.Identity!.Name;
+            var tenantId = User.GetTenantId();
+            var userName = User.GetUserName();
+            nodeApi.TenantId = tenantId;
             nodeApi.CreatedBy = userName;
             nodeApi.UpdatedBy = userName;
             // Validates the model state
@@ -101,12 +106,13 @@ namespace EligibilityPlatform.Controllers
         /// <param name="nodeApi">The <see cref="NodeApiCreateOrUpdateModel"/> to update.</param>
         /// <returns>An <see cref="IActionResult"/> indicating the result of the operation.</returns>
         /// 
-        [RequireRole("Edit API")]
-
+        [Authorize(Policy = Permissions.NodeApi.Edit)]
         [HttpPut]
         public async Task<IActionResult> Put(NodeApiCreateOrUpdateModel nodeApi)
         {
-            var userName = User.Identity!.Name;
+            var tenantId = User.GetTenantId();
+            nodeApi.TenantId = tenantId;
+            var userName = User.GetUserName();
             nodeApi.UpdatedBy = userName;
             // Validates the model state
             if (!ModelState.IsValid)
@@ -127,7 +133,7 @@ namespace EligibilityPlatform.Controllers
         /// <param name="id">The unique identifier of the node API record to delete.</param>
         /// <returns>An <see cref="IActionResult"/> indicating the result of the operation.</returns>
         /// 
-        [RequireRole("Delete API")]
+        [Authorize(Policy = Permissions.NodeApi.Delete)]
 
         [HttpDelete]
         public async Task<IActionResult> Delete(int id)
@@ -144,7 +150,7 @@ namespace EligibilityPlatform.Controllers
         /// <param name="ids">The list of unique identifiers of the node API records to delete.</param>
         /// <returns>An <see cref="IActionResult"/> indicating the result of the operation.</returns>
         /// 
-        [RequireRole("Delete API")]
+        [Authorize(Policy = Permissions.NodeApi.Delete)]
 
         [HttpDelete("multipledelete")]
         public async Task<IActionResult> MultipleDelete(List<int> ids)
@@ -168,7 +174,7 @@ namespace EligibilityPlatform.Controllers
         /// <param name="nodeid">The node ID.</param>
         /// <returns>An <see cref="IActionResult"/> containing the binary XML data if found; otherwise, not found.</returns>
         /// 
-        [RequireRole("View Integration screen")]
+        [Authorize(Policy = Permissions.NodeApi.View)]
 
         [HttpGet("getbinaryxmlbyid")]
         public IActionResult GetBinaryXmlbyId(int id, int nodeid)

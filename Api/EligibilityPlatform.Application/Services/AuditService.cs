@@ -1,11 +1,11 @@
-﻿using AutoMapper;
-using EligibilityPlatform.Application.Services.Inteface;
-using EligibilityPlatform.Application.UnitOfWork;
-using EligibilityPlatform.Domain.Entities;
-using EligibilityPlatform.Domain.Models;
+﻿using MapsterMapper;
+using MEligibilityPlatform.Application.Services.Interface;
+using MEligibilityPlatform.Application.UnitOfWork;
+using MEligibilityPlatform.Domain.Entities;
+using MEligibilityPlatform.Domain.Models;
 using Microsoft.EntityFrameworkCore;
 
-namespace EligibilityPlatform.Application.Services
+namespace MEligibilityPlatform.Application.Services
 {
     /// <summary>
     /// Service class for handling audit operations.
@@ -63,10 +63,10 @@ namespace EligibilityPlatform.Application.Services
         /// <param name="pageIndex">The zero-based index of the page to retrieve.</param>
         /// <param name="pageSize">The number of records per page.</param>
         /// <returns>A pagination model containing audit records.</returns>
-        public async Task<PaginationModel<AuditModel>> GetAll(int pageIndex = 0, int pageSize = 10)
+        public async Task<PaginationModel<AuditModel>> GetAll(int tenantId, int pageIndex = 0, int pageSize = 10)
         {
             // Creates a queryable for audit entities with no tracking for read-only operations
-            var logsQuery = _uow.AuditRepository.Query().AsNoTracking();
+            var logsQuery = _uow.AuditRepository.Query().Where(a => a.TenantId == tenantId).AsNoTracking();
             // Counts the total number of records in the query
             var totalCount = await logsQuery.CountAsync();
             // Retrieves a paginated list of audit records, ordered by action date descending
@@ -94,10 +94,10 @@ namespace EligibilityPlatform.Application.Services
         /// </summary>
         /// <param name="id">The ID of the audit record.</param>
         /// <returns>The audit model if found; otherwise, null.</returns>
-        public AuditModel GetById(int id)
+        public AuditModel GetById(int id, int tenantId)
         {
             // Retrieves the audit entity by ID from the repository
-            var Auditval = _uow.AuditRepository.GetById(id);
+            var Auditval = _uow.AuditRepository.Query().Where(a => a.AuditId == id && a.TenantId == tenantId);
             // Maps the entity to model using AutoMapper and returns the result
             return _mapper.Map<AuditModel>(Auditval);
         }
@@ -107,7 +107,7 @@ namespace EligibilityPlatform.Application.Services
         /// </summary>
         /// <param name="ids">A list of audit record IDs to delete.</param>
         /// <returns>A task representing the asynchronous operation.</returns>
-        public async Task MultiPleDelete(List<int> ids)
+        public async Task MultipleDelete(List<int> ids)
         {
             // Iterates through each ID in the list
             foreach (var id in ids)

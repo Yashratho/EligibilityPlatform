@@ -1,6 +1,6 @@
-﻿namespace EligibilityPlatform.Domain.Entities;
+﻿namespace MEligibilityPlatform.Domain.Entities;
 
-public partial class Pcard
+public partial class Pcard : ITenantEntity
 {
     public int PcardId { get; set; }
 
@@ -10,9 +10,9 @@ public partial class Pcard
 
     public string Expression { get; set; } = null!;
 
-    public int EntityId { get; set; }
+    public int TenantId { get; set; }
 
-    public int? ProductId { get; set; }
+    public int ProductId { get; set; }
 
     public string? Expshown { get; set; }
 
@@ -32,7 +32,7 @@ public partial class Pcard
 
     public virtual ICollection<AmountEligibility> AmountEligibilities { get; set; } = [];
 
-    public virtual Entity? Entity { get; set; }
+    //public virtual Entity? Entity { get; set; }
 
     public virtual ICollection<HistoryPc> HistoryPcs { get; set; } = [];
 

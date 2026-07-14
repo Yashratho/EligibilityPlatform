@@ -19,7 +19,7 @@ import { MatPaginatorModule } from '@angular/material/paginator';
 import { MatSortModule } from '@angular/material/sort';
 import { MatMenuModule } from '@angular/material/menu';
 import { MatSelectModule } from '@angular/material/select';
-import { MatDialog, MatDialogModule } from '@angular/material/dialog';
+import { MatDialogModule } from '@angular/material/dialog';
 import { DeleteDialogComponent } from '../../core/components/delete-dialog/delete-dialog.component';
 import { ParametersComponent } from './parameters/parameters.component';
 import { MatTableModule } from '@angular/material/table';
@@ -37,6 +37,8 @@ import { MakerCheckerConfigComponent } from './maker-checker-config/maker-checke
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { BulkImportComponent } from './bulk-import/bulk-import.component';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner'
+import { MatDatepickerModule } from '@angular/material/datepicker';
+import { MatNativeDateModule } from '@angular/material/core';
 import { MakerCheckerDetailsDialogComponent } from './maker-checker/maker-checker-details-dialog/maker-checker-details-dialog.component';
 import { MakerCheckerHistoryComponent } from './maker-checker/maker-checker-history/maker-checker-history.component';
 import { ExceptionManagementComponent } from './conditions/exception-management/exception-management.component';
@@ -51,7 +53,7 @@ import { AuditLogComponent } from './Audit/audit-log/audit-log.component';
 import { LogsComponent } from './Audit/logs/logs.component';
 import { SharedModule } from '../../shared/shared.module';
 import { ApiDetailsDialogComponent } from './dashboard/api-details-dialog/api-details-dialog.component';
-
+import { ParameterBindingComponent } from './parameter-binding/parameter-binding.component';
 
 
 @NgModule({
@@ -81,11 +83,12 @@ import { ApiDetailsDialogComponent } from './dashboard/api-details-dialog/api-de
     ComputedValuesDialogComponent,
     AuditLogComponent,
     LogsComponent,
-    ApiDetailsDialogComponent
+    ApiDetailsDialogComponent,
+    ParameterBindingComponent
   ],
   imports: [
     MatDividerModule
-,
+    ,
     CommonModule,
     CoreModule,
     MatTooltipModule,
@@ -104,9 +107,11 @@ import { ApiDetailsDialogComponent } from './dashboard/api-details-dialog/api-de
     MatSelectModule,
     MatDialogModule,
     MatButtonModule,
-    QuillModule.forRoot(),
+    QuillModule,
     TranslateModule, MatSlideToggleModule,
     MatProgressSpinnerModule,
+    MatDatepickerModule,
+    MatNativeDateModule,
     SharedModule
   ],
 

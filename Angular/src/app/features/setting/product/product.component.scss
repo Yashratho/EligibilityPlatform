@@ -1,23 +1,27 @@
-.card-wrap {
-    padding: 10px 20px;
-    background-color: #f9f9f9;
-}
-
-::ng-deep mat-tab-group mat-tab.mdc-tab {
-    width: 35px;
-    min-width: 30px;
-}
-
 .moduleLabel {
-    font-size: 20px;
-    font-weight: 500;
-  }
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-3);
+  text-transform: uppercase;
+  letter-spacing: 1.5px;
+  margin-bottom: 24px !important;
+  display: block;
+}
 
-.loading-container {
+.top-bar {
   display: flex;
-  justify-content: center;
+  justify-content: space-between;
   align-items: center;
-  min-height: 200px;
-  font-size: 18px;
-  color: #666;
+  margin-bottom: 24px;
+  gap: 20px;
+
+
+  .action-group {
+    display: flex;
+    gap: 8px;
+  }
+}
+
+.tab-nav {
+  margin-bottom: 24px;
 }

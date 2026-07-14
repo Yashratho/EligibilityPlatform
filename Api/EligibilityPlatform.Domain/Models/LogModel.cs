@@ -4,7 +4,7 @@ using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 
-namespace EligibilityPlatform.Domain.Models
+namespace MEligibilityPlatform.Domain.Models
 {
     public class LogModel
     {
@@ -16,7 +16,7 @@ namespace EligibilityPlatform.Domain.Models
 
         public string? Level { get; set; }
 
-        public DateTime? TimeStamp { get; set; }
+        public DateTimeOffset? TimeStamp { get; set; }
 
         public string? Exception { get; set; }
 

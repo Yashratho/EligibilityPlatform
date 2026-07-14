@@ -1,11 +1,11 @@
-﻿using AutoMapper;
-using EligibilityPlatform.Application.Services.Inteface;
-using EligibilityPlatform.Application.UnitOfWork;
-using EligibilityPlatform.Domain.Entities;
-using EligibilityPlatform.Domain.Models;
+﻿using MapsterMapper;
+using MEligibilityPlatform.Application.Services.Interface;
+using MEligibilityPlatform.Application.UnitOfWork;
+using MEligibilityPlatform.Domain.Entities;
+using MEligibilityPlatform.Domain.Models;
 using Microsoft.EntityFrameworkCore;
 
-namespace EligibilityPlatform.Application.Services
+namespace MEligibilityPlatform.Application.Services
 {
     /// <summary>
     /// Service class for managing product caps.
@@ -62,7 +62,7 @@ namespace EligibilityPlatform.Application.Services
             else
             {
                 // Throws exception if product cap is not found
-                throw new Exception("Stream Cap not found.");
+                throw new Exception("Product Cap not found.");
             }
         }
 
@@ -70,10 +70,11 @@ namespace EligibilityPlatform.Application.Services
         /// Gets all product caps.
         /// </summary>
         /// <returns>A list of ProductCapModel representing all product caps.</returns>
-        public List<ProductCapModel> GetAll()
+        public List<ProductCapModel> GetAll(int tenantId)
         {
+
             // Retrieves all product caps from the repository
-            var entities = _uow.ProductCapRepository.GetAll();
+            var entities = _uow.ProductCapRepository.GetAllByTenantId(tenantId);
             // Maps the product caps to ProductCapModel objects
             return _mapper.Map<List<ProductCapModel>>(entities);
         }
@@ -83,13 +84,13 @@ namespace EligibilityPlatform.Application.Services
         /// </summary>
         /// <param name="id">The product ID.</param>
         /// <returns>A list of ProductCapModel for the specified product ID.</returns>
-        public async Task<List<ProductCapModel>> GetByProductId(int id)
+        public async Task<List<ProductCapModel>> GetByProductId(int id, int tenantId)
         {
             // Retrieves product caps filtered by product ID
-            var entity = await _uow.ProductCapRepository.Query().Where(p => p.ProductId == id).ToListAsync();
+            var entity = await _uow.ProductCapRepository.Query().Where(p => p.ProductId == id && p.TenantId == tenantId).ToListAsync();
             // Throws exception if no product caps found for the product ID
             if (entity.Count == 0)
-                throw new Exception("Stream Cap not found.");
+                throw new Exception("Product Cap not found.");
 
             // Maps the product caps to ProductCapModel objects
             return _mapper.Map<List<ProductCapModel>>(entity);
@@ -100,10 +101,10 @@ namespace EligibilityPlatform.Application.Services
         /// </summary>
         /// <param name="id">The product cap ID to retrieve.</param>
         /// <returns>The ProductCapModel for the specified ID.</returns>
-        public ProductCapModel GetById(int id)
+        public ProductCapModel GetById(int id, int tenantId)
         {
             // Retrieves the product cap by ID
-            var entity = _uow.ProductCapRepository.GetById(id) ?? throw new Exception("Stream Cap not found.");
+            var entity = _uow.ProductCapRepository.Query().Where(p => p.Id == id && p.TenantId == tenantId) ?? throw new Exception("Product Cap not found.");
 
             // Maps the product cap to ProductCapModel object
             return _mapper.Map<ProductCapModel>(entity);
@@ -117,7 +118,7 @@ namespace EligibilityPlatform.Application.Services
         public async Task Update(ProductCapModel model)
         {
             // Retrieves the existing product cap by ID
-            var existingEntity = _uow.ProductCapRepository.GetById(model.Id) ?? throw new Exception("Stream Cap not found.");
+            var existingEntity = _uow.ProductCapRepository.GetById(model.Id) ?? throw new Exception("Product Cap not found.");
 
             // Maps updated data from model to existing entity
             _mapper.Map(model, existingEntity);

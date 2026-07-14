@@ -2,12 +2,13 @@ import { Component, inject } from '@angular/core';
 import { AuthService } from '../../../core/services/auth/auth.service';
 import { UserprogileService } from '../../../core/services/security/userprofile.service';
 import { MatSnackBar } from '@angular/material/snack-bar';
-import { RolesService } from '../../../core/services/setting/role.service';
+import { PermissionsService } from '../../../core/services/setting/permission.service';
+import { TranslateService } from '@ngx-translate/core';
 
 export interface personalDetailRecord {
   entityName: string | null,
   statusName: string,
-  groups:[],
+  roles: [],
   userId: number | null,
   userName: string,
   loginId: string,
@@ -39,15 +40,15 @@ export class UserprofileComponent {
   changeEmailformVisible = false;
   cngPassFormVisible = false;
   personalFormVisible = true;
-  personalText: string = 'You can view and update some of your information with<br>fileds colored blue';
-  changeEmailText: string = 'You can update your current email by write a new one<br>below and click update changes';
-  changePasswordText: string = 'You can update your current password by enter your current<br>one then your new one below and click update changes';
+  personalText: string = this.translate.instant('You can view and update some of your information with<br>fileds colored blue');
+  changeEmailText: string = this.translate.instant('You can update your current email by write a new one<br>below and click update changes');
+  changePasswordText: string = this.translate.instant('You can update your current password by enter your current<br>one then your new one below and click update changes');
   loggedInUser: any = null;
   personalformData: personalDetailRecord = {
     entityName: null,
     statusName: '',
     userId: 0,
-    groups:[],
+    roles: [],
     userName: '',
     loginId: '',
     userPassword: '',
@@ -64,21 +65,21 @@ export class UserprofileComponent {
     newPassword: '',
     confirmNewPassword: ''
   };
-  groupId: number = 0;
-  groupsRecord = [
+  roleId: number = 0;
+  rolesRecord = [
     {
-      groupId: 4,
-      groupName: "Super Admin",
-      groupDesc: null
+      roleId: 4,
+      roleName: "Super Admin",
+      roleDesc: null
     },
     {
-      groupId: 5,
-      groupName: "Admin",
-      groupDesc: null
+      roleId: 5,
+      roleName: "Admin",
+      roleDesc: null
     }
   ];
-  
-  constructor(private authService: AuthService, private userprofileService: UserprogileService,private rolesService:RolesService) { }
+
+  constructor(private authService: AuthService, private userprofileService: UserprogileService, private PermissionsService: PermissionsService, private translate: TranslateService) { }
 
   ngOnInit() {
     this.authService.currentUser$.subscribe((user) => {
@@ -89,7 +90,7 @@ export class UserprofileComponent {
         this.personalformData = ({
           entityName: response.data.entityName,
           statusName: response.data.statusName,
-          groups: response.data.groups,
+          roles: response.data.roles,
           userId: response.data.userId,
           userName: response.data.userName,
           loginId: response.data.loginId,
@@ -101,7 +102,7 @@ export class UserprofileComponent {
           userProfileFile: response.data.userProfileFile,
           statusId: response.data.statusId
         });
-        this.groupsRecord = this.personalformData.groups;
+        this.rolesRecord = this.personalformData.roles;
       },
       error: (error) => {
         console.error('Error fetching users:', error);
@@ -109,8 +110,8 @@ export class UserprofileComponent {
     });
   }
 
-  hasPermission(roleId: number): boolean {
-    return this.rolesService.hasPermission(roleId);
+  hasPermission(permissionId: string): boolean {
+    return this.PermissionsService.hasPermission(permissionId);
   }
 
   switchTab(tab: string): void {
@@ -132,12 +133,12 @@ export class UserprofileComponent {
       this.userprofileService.updateUsers(this.personalformData).subscribe({
         next: (response) => {
           if (response.isSuccess) {
-            this._snackBar.open(response.message, 'Okay', {
+            this._snackBar.open(this.translate.instant(response.message), this.translate.instant('Okay'), {
               horizontalPosition: 'right',
               verticalPosition: 'top', duration: 3000
             });
           } else {
-            this._snackBar.open(response.message, 'Okay', {
+            this._snackBar.open(this.translate.instant(response.message), this.translate.instant('Okay'), {
               horizontalPosition: 'right',
               verticalPosition: 'top', duration: 3000
             });
@@ -152,12 +153,12 @@ export class UserprofileComponent {
       this.userprofileService.changePassword(this.changePassformData).subscribe({
         next: (response2) => {
           if (response2.isSuccess) {
-            this._snackBar.open(response2.message, 'Okay', {
+            this._snackBar.open(this.translate.instant(response2.message), this.translate.instant('Okay'), {
               horizontalPosition: 'right',
               verticalPosition: 'top', duration: 3000
             });
           } else {
-            this._snackBar.open(response2.message, 'Okay', {
+            this._snackBar.open(this.translate.instant(response2.message), this.translate.instant('Okay'), {
               horizontalPosition: 'right',
               verticalPosition: 'top', duration: 3000
             });
@@ -168,3 +169,6 @@ export class UserprofileComponent {
     }
   }
 }
+
+
+

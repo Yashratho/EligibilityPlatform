@@ -1,24 +1,24 @@
-﻿namespace EligibilityPlatform.Domain.Entities;
+﻿namespace MEligibilityPlatform.Domain.Entities;
 
-public partial class Product
+public partial class Product : ITenantEntity
 {
     public int ProductId { get; set; }
 
     public string ProductName { get; set; } = null!;
 
-    public int? CategoryId { get; set; }
+    public int CategoryId { get; set; }
 
-    public int EntityId { get; set; }
+    public int TenantId { get; set; }
 
-    public string? Code { get; set; }
+    public string Code { get; set; } = string.Empty;
 
-    public byte[]? ProductImage { get; set; }
+    public string? ProductImagePath { get; set; }
 
     public string? Narrative { get; set; }
 
     public string? Description { get; set; }
 
-    public string? MimeType { get; set; }
+    //public string? MimeType { get; set; }
 
     public DateTime UpdatedByDateTime { get; set; }
 
@@ -33,8 +33,8 @@ public partial class Product
     public decimal MaxEligibleAmount { get; set; }
 
     public virtual Category? Category { get; set; }
-
-    public virtual Entity? Entity { get; set; }
+    public int? ProductImageId { get; set; }
+    //public virtual Entity? Entity { get; set; }
 
     public virtual ICollection<ExceptionProduct> ExceptionProducts { get; set; } = [];
 

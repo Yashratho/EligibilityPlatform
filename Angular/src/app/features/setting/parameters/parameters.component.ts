@@ -1,7 +1,7 @@
 import { Component, inject, ViewChild } from '@angular/core';
 import { ParameterService } from '../../../core/services/setting/parameter.service';
 import { MatPaginator } from '@angular/material/paginator';
-import { MatSort } from '@angular/material/sort';
+import { MatSort, SortDirection } from '@angular/material/sort';
 import { MatTableDataSource } from '@angular/material/table';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { EntityService } from '../../../core/services/setting/entity.service';
@@ -10,9 +10,10 @@ import { MatDialog } from '@angular/material/dialog';
 import { UtilityService } from '../../../core/services/utility/utils';
 import { FormArray, FormBuilder, FormGroup, Validators } from '@angular/forms';
 import { AuthService } from '../../../core/services/auth/auth.service';
-import { RolesService } from '../../../core/services/setting/role.service';
+import { PermissionsService } from '../../../core/services/setting/permission.service';
 import { MatCheckboxChange } from '@angular/material/checkbox';
 import { ComputedValueModel, ComputedValuesDialogComponent } from './computed-values-dialog/computed-values-dialog.component';
+import { TranslateService } from '@ngx-translate/core';
 type TabKeys = 'product' | 'customer';
 
 export interface Parameter {
@@ -31,8 +32,12 @@ export interface Parameter {
   conditionValue?: string;
   createdBy: string;
   updatedBy: string;
+  createdByDateTime?: string | Date | null;
+  updatedByDateTime?: string | Date | null;
   isMandatory: boolean;
   computedValues?: ComputedValueModel[] | null;
+  rejectionReason: string | null;
+  rejectionReasonCode: string | null;
 }
 
 @Component({
@@ -46,6 +51,8 @@ export class ParametersComponent {
   private _snackBar = inject(MatSnackBar);
   @ViewChild(MatPaginator) paginator!: MatPaginator;
   @ViewChild(MatSort) sort!: MatSort;
+  private readonly defaultSortColumn: string = 'createdDate';
+  private readonly defaultSortDirection: SortDirection = 'desc';
   parameters: Parameter[] = [];
   dataSource: MatTableDataSource<Parameter> = new MatTableDataSource<Parameter>([]);
   // displayedColumns: string[] = ['select', 'parameterName', 'dataTypeId', 'hasFactors', 'conditionId', 'isKyc', 'actions'];
@@ -53,8 +60,8 @@ export class ParametersComponent {
   // Define a union type for valid keys
 
   displayedColumns: Record<TabKeys, string[]> = {
-    customer: ['select', 'parameterName', 'isMandatory', 'createdBy', 'updatedBy', 'actions'],
-    product: ['select', 'parameterName', 'isMandatory', 'createdBy', 'updatedBy', 'actions']
+    customer: ['select', 'parameterName', 'isMandatory', 'createdBy', 'createdDate', 'updatedBy', 'updatedDate', 'actions'],
+    product: ['select', 'parameterName', 'isMandatory', 'createdBy', 'createdDate', 'updatedBy', 'updatedDate', 'actions']
   };
   activeTab: TabKeys = 'product'; // Ensure activeTab is of type 'customer' or 'product'
 
@@ -78,7 +85,9 @@ export class ParametersComponent {
     createdBy: '',
     updatedBy: '',
     isMandatory: false,
-    computedValues: []
+    computedValues: [],
+    rejectionReason: null,
+    rejectionReasonCode: null
   };
 
   entitiesList: { entityId: number; entityName: string }[] = [];
@@ -98,7 +107,7 @@ export class ParametersComponent {
   showMaxLengthWarning = false;
   computedValuesData: ComputedValueModel[] | null | undefined;
 
-  constructor(private parameterService: ParameterService, private entityService: EntityService, private rolesService: RolesService, private dialog: MatDialog, private utilityService: UtilityService, private fb: FormBuilder, private authService: AuthService) {
+  constructor(private parameterService: ParameterService, private entityService: EntityService, private PermissionsService: PermissionsService, private dialog: MatDialog, private utilityService: UtilityService, private fb: FormBuilder, private authService: AuthService, private translate: TranslateService) {
     this.expressionForm = this.fb.group({
       parameterName: ['', Validators.required],
       dataTypeId: ['', Validators.required],
@@ -106,7 +115,9 @@ export class ParametersComponent {
       factorOrder: [{ value: '', disabled: true }], // Initially disabled
       conditionId: [{ value: '', disabled: true }],
       isMandatory: [''],
-      computedValues: this.fb.array([])
+      computedValues: this.fb.array([]),
+      rejectionReason: ['', Validators.required],
+      rejectionReasonCode: ['', Validators.required]
     });
 
   }
@@ -117,12 +128,28 @@ export class ParametersComponent {
   message: string = "Loading data, please wait...";
   loggedInUser: any = null;
   createdBy: string = '';
-
+  autoResize(event: Event): void {
+    const textarea = event.target as HTMLTextAreaElement;
+    textarea.style.height = 'auto';
+    textarea.style.height = textarea.scrollHeight + 'px';
+  }
   ngOnInit(): void {
-    this.fetchEntitiesList();
+    // this.fetchEntitiesList();
     this.fetchAllParameters();
     this.fetchConditions();
     this.fetchDataTypes();
+    this.dataSource.sortingDataAccessor = (item, property) => {
+      if (property === 'createdDate') {
+        return this.parseDateValue(item.createdByDateTime);
+      }
+      if (property === 'updatedDate') {
+        return this.parseDateValue(item.updatedByDateTime);
+      }
+      if (property?.toLowerCase().includes('date')) {
+        return this.parseDateValue((item as any)[property]);
+      }
+      return (item as any)[property];
+    };
     this.dataSource.filterPredicate = (data: Parameter, filter: string) => {
       return data.parameterName.toLocaleLowerCase().includes(filter)
         || data.hasFactors.toString().toLocaleLowerCase().includes(filter)
@@ -137,32 +164,12 @@ export class ParametersComponent {
     conditionId: ''
   };
 
-  hasPermission(roleId: number): boolean {
-    return this.rolesService.hasPermission(roleId);
-  }
-
-  toggleColumn(column: string, afterColumn: string): void {
-    const tabColumns = this.displayedColumns[this.activeTab];
-
-    if (tabColumns.includes(column)) {
-      // Remove column if already shown
-      this.displayedColumns[this.activeTab] = tabColumns.filter(c => c !== column);
-    } else {
-      // Find index of the reference column
-      const index = tabColumns.indexOf(afterColumn);
-      if (index !== -1) {
-        this.displayedColumns[this.activeTab] = [
-          ...tabColumns.slice(0, index + 1), // Columns before the reference column
-          column, // Insert the new column
-          ...tabColumns.slice(index + 1) // Columns after the reference column
-        ];
-      } else {
-        this.displayedColumns[this.activeTab].push(column); // Fallback: add to end
-      }
-    }
+  hasPermission(permissionId: string): boolean {
+    return this.PermissionsService.hasPermission(permissionId);
   }
 
   fetchAllParameters(): void {
+    this.isLoading = true;
     this.parameterService.getParameters().subscribe({
       next: (response) => {
         // Sorting the response data based on lastModifiedDateTime in descending order
@@ -177,15 +184,28 @@ export class ParametersComponent {
         this.dataSource.data = this.parameters.filter((param) => param.identifier === tabIdentifier); // Default to customers
         this.dataSource.paginator = this.paginator;
         this.dataSource.sort = this.sort;
-    
+        this.applyDefaultSort();
+        this.isLoading = false;
+
 
       },
       error: (error) => {
-        this._snackBar.open(error, 'Okay', {
+        this._snackBar.open(this.translate.instant(error), this.translate.instant('Okay'), {
           horizontalPosition: 'right',
           verticalPosition: 'top', duration: 3000
         });
+        this.isLoading = false;
       },
+    });
+  }
+
+  private applyDefaultSort() {
+    if (!this.sort) return;
+
+    queueMicrotask(() => {
+      this.sort.active = this.defaultSortColumn;
+      this.sort.direction = this.defaultSortDirection;
+      this.sort.sortChange.emit({ active: this.defaultSortColumn, direction: this.defaultSortDirection });
     });
   }
 
@@ -208,7 +228,7 @@ export class ParametersComponent {
         this.conditions = response;
       },
       error: (error) => {
-        this._snackBar.open(error, 'Okay', {
+        this._snackBar.open(this.translate.instant(error), this.translate.instant('Okay'), {
           horizontalPosition: 'right',
           verticalPosition: 'top', duration: 3000
         });
@@ -226,7 +246,7 @@ export class ParametersComponent {
         this.dataTypes = data;
       },
       error: (error) => {
-        this._snackBar.open(error, 'Okay', {
+        this._snackBar.open(this.translate.instant(error), this.translate.instant('Okay'), {
           horizontalPosition: 'right',
           verticalPosition: 'top', duration: 3000
         });
@@ -246,6 +266,7 @@ export class ParametersComponent {
 
     this.dataSource.data = filteredData;
     this.dataSource.filter = this.searchTerm;
+    this.applyDefaultSort();
   }
 
   trackByUserId(index: number, group: any): number {
@@ -275,7 +296,9 @@ export class ParametersComponent {
       conditionId: parameter.conditionId,
       isMandatory: parameter.isMandatory,
       factorOrder: factorOrderMapped,
-      computedValues: parameter.computedValues
+      computedValues: parameter.computedValues,
+      rejectionReason: parameter.rejectionReason,
+      rejectionReasonCode: parameter.rejectionReasonCode
     });
     this.computedValuesData = parameter.computedValues;
     this.createdBy = parameter.createdBy;
@@ -306,11 +329,11 @@ export class ParametersComponent {
   }
 
   submitEditForm(): void {
-    this.authService.currentUser$.subscribe((user) => {
-      this.loggedInUser = user;
-    });
+    // this.authService.currentUser$.subscribe((user) => {
+    //   this.loggedInUser = user;
+    // });
     if (this.expressionForm.invalid) {
-      this._snackBar.open('Please fill out all required fields!', 'Close', { duration: 2000 });
+      this._snackBar.open(this.translate.instant('Please fill out all required fields!'), this.translate.instant('Close'), { duration: 2000 });
       this.expressionForm.markAllAsTouched();
       return;
     }
@@ -337,15 +360,17 @@ export class ParametersComponent {
       conditionId: this.expressionForm.value.conditionId,
       factorOrder: this.expressionForm.value.factorOrder == "Ascending" ? "Asc" : "Des",
       isMandatory: this.expressionForm.value.isMandatory ?? false,
-      computedValues: this.expressionForm.value.computedValues ?? []
+      computedValues: this.expressionForm.value.computedValues ?? [],
+      rejectionReason: this.expressionForm.value.rejectionReason ?? null,
+      rejectionReasonCode: this.expressionForm.value.rejectionReasonCode ?? null
     };
     if (this.isEditMode) {
       // Edit mode
-      payload.createdBy = this.createdBy;
-      payload.updatedBy = this.loggedInUser.user.userName;
+      // payload.createdBy = this.createdBy;
+      // payload.updatedBy = this.loggedInUser.user.userName;
       this.parameterService.updateParameter(payload).subscribe({
         next: (response) => {
-          this._snackBar.open(response.message, 'Okay', {
+          this._snackBar.open(this.translate.instant(response.message), this.translate.instant('Okay'), {
             horizontalPosition: 'right',
             verticalPosition: 'top', duration: 3000
           });
@@ -355,21 +380,21 @@ export class ParametersComponent {
         error: (error) => {
           console.log(error);
           const msg = error?.error?.message || 'Access denied';
-          this._snackBar.open(msg, 'Okay', {
+          this._snackBar.open(this.translate.instant(msg), this.translate.instant('Okay'), {
             horizontalPosition: 'right',
             verticalPosition: 'top',
             duration: 3000
           });
-         
+
         }
       });
     } else {
       // Add mode
-      payload.createdBy = this.loggedInUser.user.userName;
-      payload.updatedBy = this.loggedInUser.user.userName;
+      // payload.createdBy = this.loggedInUser.user.userName;
+      // payload.updatedBy = this.loggedInUser.user.userName;
       this.parameterService.addParameter(payload).subscribe({
         next: (response) => {
-          this._snackBar.open(response.message, 'Okay', {
+          this._snackBar.open(this.translate.instant(response.message), this.translate.instant('Okay'), {
             horizontalPosition: 'right',
             verticalPosition: 'top', duration: 3000
           });
@@ -378,7 +403,7 @@ export class ParametersComponent {
         },
         error: (error) =>
 
-          this._snackBar.open(error.message, 'Okay', {
+          this._snackBar.open(this.translate.instant(error.message), this.translate.instant('Okay'), {
             horizontalPosition: 'center',
             verticalPosition: 'top', duration: 3000,
 
@@ -412,50 +437,71 @@ export class ParametersComponent {
       createdBy: '',
       updatedBy: '',
       isMandatory: false,
-      computedValues: null
+      computedValues: null,
+      rejectionReason: null,
+      rejectionReasonCode: null
     }; // Reset form data
     this.fetchAllParameters();
   }
 
   deleteParameter(parameter: Parameter): void {
-    const confirmDelete = window.confirm(
-      `Are you sure you want to delete the parameter: "${parameter.parameterName}"?`
-    );
+    const dialogRef = this.dialog.open(DeleteDialogComponent, {
+      data: {
+        title: this.translate.instant('Confirm'),
+        message: this.translate.instant('Are you sure you want to delete the parameter: "{{parameterName}}"?', { parameterName: parameter.parameterName })
+      }
+    });
 
-    if (confirmDelete) {
+    dialogRef.afterClosed().subscribe(result => {
+
+      if (!result?.delete) return;
+
       this.parameterService.deleteParameter(parameter.parameterId).subscribe({
         next: (response) => {
+
           if (response.isSuccess) {
+
             this.parameters = this.parameters.filter(
-              (param) => param.parameterId !== parameter.parameterId
+              param => param.parameterId !== parameter.parameterId
             );
-            this.dataSource.data = this.parameters.filter((param) => param.identifier === (this.activeTab === 'customer' ? 1 : 2));
-            this._snackBar.open(response.message, 'Okay', {
+
+            this.dataSource.data = this.parameters.filter(
+              param => param.identifier === (this.activeTab === 'customer' ? 1 : 2)
+            );
+
+            this._snackBar.open(this.translate.instant(response.message), this.translate.instant('Okay'), {
               horizontalPosition: 'right',
-              verticalPosition: 'top', duration: 3000
+              verticalPosition: 'top',
+              duration: 3000
             });
+
             this.fetchAllParameters();
-            this.closeForm()
-          }
-          else {
-            this._snackBar.open(response.message, 'Okay', {
+            this.closeForm();
+
+          } else {
+
+            this._snackBar.open(this.translate.instant(response.message), this.translate.instant('Okay'), {
               horizontalPosition: 'right',
-              verticalPosition: 'top', duration: 3000
+              verticalPosition: 'top',
+              duration: 3000
             });
+
           }
         },
 
         error: (error) => {
           console.log(error);
+
           const msg = error.error?.message || error.message || 'Something went wrong.';
-          this._snackBar.open(msg, 'Okay', {
+
+          this._snackBar.open(this.translate.instant(msg), this.translate.instant('Okay'), {
             horizontalPosition: 'right',
             verticalPosition: 'top',
             duration: 3000
           });
         }
       });
-    }
+    });
   }
 
   toggleMenu(): void {
@@ -487,7 +533,9 @@ export class ParametersComponent {
       createdBy: '',
       updatedBy: '',
       isMandatory: false,
-      computedValues: null
+      computedValues: null,
+      rejectionReason: null,
+      rejectionReasonCode: null
     };
     this.formVisible = true; // Show the form
     this.expressionForm.reset();
@@ -497,7 +545,11 @@ export class ParametersComponent {
   deleteSelectedParameters(): void {
     this.menuVisible = false;
     if (this.selectedRows.size === 0) {
-      alert('Please select at least one row to delete');
+      this._snackBar.open(this.translate.instant('Please select at least one row to delete'), this.translate.instant('Okay'), {
+        horizontalPosition: 'right',
+        verticalPosition: 'top',
+        duration: 3000
+      });
       return;
     }
     const dialogRef = this.dialog.open(DeleteDialogComponent);
@@ -516,7 +568,7 @@ export class ParametersComponent {
                 (param) =>
                   param.identifier === (this.activeTab === 'customer' ? 1 : 2)
               );
-              this._snackBar.open(response.message, 'Okay', {
+              this._snackBar.open(this.translate.instant(response.message), this.translate.instant('Okay'), {
                 horizontalPosition: 'right',
                 verticalPosition: 'top', duration: 3000
               });
@@ -524,13 +576,13 @@ export class ParametersComponent {
 
             }
             else {
-              this._snackBar.open(response.message, 'Okay', {
+              this._snackBar.open(this.translate.instant(response.message), this.translate.instant('Okay'), {
                 horizontalPosition: 'right',
                 verticalPosition: 'top', duration: 3000
               });
             }
           },
-          error: (err) => this._snackBar.open(err.message, 'Okay', {
+          error: (err) => this._snackBar.open(this.translate.instant(err.message), this.translate.instant('Okay'), {
             horizontalPosition: 'right',
             verticalPosition: 'top', duration: 3000
           })
@@ -619,6 +671,27 @@ export class ParametersComponent {
     this.expressionForm.updateValueAndValidity();
   }
 
+  private parseDateValue(value: any): number {
+    if (value instanceof Date) {
+      return value.getTime();
+    }
+    if (value == null) {
+      return 0;
+    }
+
+    const asString = typeof value === 'string' ? value : String(value);
+    const normalized = asString
+      .replace(/,\s*/g, ' ')
+      .replace(/(\d{1,2})\/(\d{1,2})\/(\d{2})(?!\d)/, (_, month, day, year) => {
+        const yearNum = Number(year);
+        const expandedYear = yearNum < 100 ? 2000 + yearNum : yearNum;
+        return `${month}/${day}/${expandedYear}`;
+      });
+
+    const parsed = new Date(normalized);
+    return Number.isNaN(parsed.getTime()) ? 0 : parsed.getTime();
+  }
+
   // handleHasFactorsChange(): void {
   //   // if (!this.formData.hasFactors) {
   //   //   // Clear the values if hasFactors is unchecked
@@ -680,7 +753,8 @@ export class ParametersComponent {
       excelName = "Product-Parameters.xlsx"
     }
     const selectedIds = Array.from(this.selectedRows);
-    this.parameterService.exportParameters(identifier, selectedIds).subscribe({
+    const searchTerm = selectedIds.length === 0 ? (this.searchTerms[this.activeTab] || '').trim() : '';
+    this.parameterService.exportParameters(identifier, selectedIds, searchTerm).subscribe({
       next: (response: Blob) => {
         const url = window.URL.createObjectURL(response);
         const anchor = document.createElement('a');
@@ -692,7 +766,7 @@ export class ParametersComponent {
         window.URL.revokeObjectURL(url);
       },
       error: (error) => {
-        this._snackBar.open(error.message, 'Okay', {
+        this._snackBar.open(this.translate.instant(error.message), this.translate.instant('Okay'), {
           horizontalPosition: 'right',
           verticalPosition: 'top', duration: 3000
         });
@@ -720,7 +794,7 @@ export class ParametersComponent {
       a.download = excelName; // Filename for the download
       a.click();
       window.URL.revokeObjectURL(url);
-      this._snackBar.open('Parameter Template Download Successfully.', 'Okay', {
+      this._snackBar.open(this.translate.instant('Parameter Template Download Successfully.'), 'Okay', {
         duration: 2000,
         horizontalPosition: 'right',
         verticalPosition: 'top'
@@ -730,10 +804,11 @@ export class ParametersComponent {
 
   onFileSelected(event: any): void {
     this.selectedFile = event.target.files[0];
+    event.target.value = '';
     if (this.selectedFile) {
       this.importParameter(this.selectedFile);
     } else {
-      this._snackBar.open('Please select a file first.', 'Okay', {
+      this._snackBar.open(this.translate.instant('Please select a file first.'), this.translate.instant('Okay'), {
         duration: 2000,
         horizontalPosition: 'right',
         verticalPosition: 'top'
@@ -742,12 +817,12 @@ export class ParametersComponent {
   }
 
   importParameter(selectedFile: File) {
-    this.authService.currentUser$.subscribe((user) => {
-      this.loggedInUser = user;
-    });
+    // this.authService.currentUser$.subscribe((user) => {
+    //   this.loggedInUser = user;
+    // });
     this.isUploading = true;
     this.message = "Uploading file, please wait...";
-    this.parameterService.importParameter(selectedFile, this.activeTab === 'customer' ? 1 : 2, this.loggedInUser.user.userName).subscribe({
+    this.parameterService.importParameter(selectedFile, this.activeTab === 'customer' ? 1 : 2).subscribe({
       next: (response) => {
         this.isUploading = false;
         this.fetchAllParameters();
@@ -763,14 +838,14 @@ export class ParametersComponent {
         setTimeout(() => {
           this.switchTab(this.activeTab);
         }, 800);
-        this._snackBar.open(response.message, 'Okay', {
+        this._snackBar.open(this.translate.instant(response.message), this.translate.instant('Okay'), {
           horizontalPosition: 'right',
           verticalPosition: 'top', duration: 3000
         });
       },
       error: (error) => {
         this.isUploading = false;
-        this._snackBar.open(error.message, 'Okay', {
+        this._snackBar.open(this.translate.instant(error.message), this.translate.instant('Okay'), {
           horizontalPosition: 'right',
           verticalPosition: 'top', duration: 3000
         });
@@ -815,6 +890,9 @@ export class ParametersComponent {
   }
 
 }
+
+
+
 
 
 

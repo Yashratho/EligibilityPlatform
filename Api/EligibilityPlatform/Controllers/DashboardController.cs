@@ -1,11 +1,12 @@
-﻿using EligibilityPlatform.Application.Attributes;
-using EligibilityPlatform.Application.Services;
-using EligibilityPlatform.Application.Services.Inteface;
-using EligibilityPlatform.Domain.Models;
+﻿using MEligibilityPlatform.Application.Constants;
+using MEligibilityPlatform.Application.Services;
+using MEligibilityPlatform.Application.Services.Interface;
+using MEligibilityPlatform.Domain.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Authorization;
 
-namespace EligibilityPlatform.Controllers
+namespace MEligibilityPlatform.Controllers
 {
     /// <summary>
     /// API controller for managing dashboard operations and analytics.
@@ -31,15 +32,14 @@ namespace EligibilityPlatform.Controllers
         /// <param name="year">The year to filter the summary (optional).</param>
         /// <returns>An <see cref="IActionResult"/> containing the monthly summary.</returns>
         /// 
-        [RequireRole("Display Home")]
-
+        [Authorize(Policy = Permissions.Dashboard.View)]
         [HttpGet("monthly-summary")]
         public async Task<IActionResult> GetMonthlySummary(int? year = null)
         {
             /// <summary>
             /// Calls the service to retrieve monthly evaluation summary for the current user's entity.
             /// </summary>
-            var result = await _dashboardService.GetEvaluationSummaryByMonthAsync(User.GetEntityId(), year);
+            var result = await _dashboardService.GetEvaluationSummaryByMonthAsync(User.GetTenantId(), year);
 
             /// <summary>
             /// Returns successful response with the monthly summary data.
@@ -52,7 +52,7 @@ namespace EligibilityPlatform.Controllers
         /// </summary>
         /// <returns>An <see cref="IActionResult"/> containing the failure reason breakdown.</returns>
         /// 
-        [RequireRole("Display Home")]
+        [Authorize(Policy = Permissions.Dashboard.View)]
 
         [HttpGet("failure-reasons")]
         public async Task<IActionResult> GetFailureReasonBreakdown()
@@ -60,12 +60,12 @@ namespace EligibilityPlatform.Controllers
             /// <summary>
             /// Gets the current user's entity ID.
             /// </summary>
-            var entityId = User.GetEntityId();
+            var tenantId = User.GetTenantId();
 
             /// <summary>
             /// Calls the service to retrieve failure reason breakdown for the entity.
             /// </summary>
-            var data = await _dashboardService.GetFailureReasonBreakdownAsync(entityId);
+            var data = await _dashboardService.GetFailureReasonBreakdownAsync(tenantId);
 
             /// <summary>
             /// Returns successful response with the failure reason breakdown data.
@@ -78,10 +78,13 @@ namespace EligibilityPlatform.Controllers
         /// </summary>
         /// <param name="filter">The evaluation history filter.</param>
         /// <returns>An <see cref="IActionResult"/> containing the evaluation history.</returns>
+        /// 
+        [Authorize(Policy = Permissions.Dashboard.View)]
+
         [HttpPost("evaluation-history")]
         public async Task<IActionResult> GetEvaluationHistory([FromBody] EvaluationHistoryFilter filter)
         {
-            var (data, totalCount) = await _dashboardService.GetEvaluationHistoryAsync(filter, User.GetEntityId());
+            var (data, totalCount) = await _dashboardService.GetEvaluationHistoryAsync(filter, User.GetTenantId());
 
             // Return paginated response
             return Ok(new
@@ -96,7 +99,7 @@ namespace EligibilityPlatform.Controllers
         /// </summary>
         /// <returns>An <see cref="IActionResult"/> containing the processing time distribution.</returns>
         /// 
-        [RequireRole("Display Home")]
+        [Authorize(Policy = Permissions.Dashboard.View)]
 
         [HttpGet("processing-time-distribution")]
         public async Task<IActionResult> GetProcessingTimeDistribution()
@@ -104,7 +107,7 @@ namespace EligibilityPlatform.Controllers
             /// <summary>
             /// Calls the service to retrieve processing time distribution for the current user's entity.
             /// </summary>
-            var result = await _dashboardService.GetProcessingTimeDistributionAsync(User.GetEntityId());
+            var result = await _dashboardService.GetProcessingTimeDistributionAsync(User.GetTenantId());
 
             /// <summary>
             /// Returns successful response with the processing time distribution data.
@@ -120,86 +123,87 @@ namespace EligibilityPlatform.Controllers
         /// </summary>
         /// <returns>An <see cref="IActionResult"/> containing the number of customers evaluated.</returns>
         /// 
-        [RequireRole("Display Home")]
+        [Authorize(Policy = Permissions.Dashboard.View)]
 
         [HttpGet("customers-evaluated")]
         public async Task<IActionResult> GetCustomersEvaluated()
             /// <summary>
             /// Calls the service to retrieve the number of customers evaluated for the current user's entity and returns the result.
             /// </summary>
-            => Ok(await _dashboardService.GetCustomersEvaluatedAsync(User.GetEntityId()));
+            => Ok(await _dashboardService.GetCustomersEvaluatedAsync(User.GetTenantId()));
 
         /// <summary>
         /// Retrieves the approval rate for the current entity.
         /// </summary>
         /// <returns>An <see cref="IActionResult"/> containing the approval rate.</returns>
         /// 
-        [RequireRole("Display Home")]
+        [Authorize(Policy = Permissions.Dashboard.View)]
 
         [HttpGet("approval-rate")]
         public async Task<IActionResult> GetApprovalRate()
             /// <summary>
             /// Calls the service to retrieve the approval rate for the current user's entity and returns the result.
             /// </summary>
-            => Ok(await _dashboardService.GetApprovalRateAsync(User.GetEntityId()));
+            => Ok(await _dashboardService.GetApprovalRateAsync(User.GetTenantId()));
 
         /// <summary>
         /// Retrieves the rejection rate for the current entity.
         /// </summary>
         /// <returns>An <see cref="IActionResult"/> containing the rejection rate.</returns>
         /// 
-        [RequireRole("Display Home")]
+        [Authorize(Policy = Permissions.Dashboard.View)]
 
         [HttpGet("rejection-rate")]
         public async Task<IActionResult> GetRejectionRate()
             /// <summary>
             /// Calls the service to retrieve the rejection rate for the current user's entity and returns the result.
             /// </summary>
-            => Ok(await _dashboardService.GetRejectionRateAsync(User.GetEntityId()));
+            => Ok(await _dashboardService.GetRejectionRateAsync(User.GetTenantId()));
 
         /// <summary>
         /// Retrieves the top failure reason for the current entity.
         /// </summary>
         /// <returns>An <see cref="IActionResult"/> containing the top failure reason.</returns>
         /// 
-        [RequireRole("Display Home")]
+        [Authorize(Policy = Permissions.Dashboard.View)]
 
         [HttpGet("top-failure-reason")]
         public async Task<IActionResult> GetTopFailureReason()
             /// <summary>
             /// Calls the service to retrieve the top failure reason for the current user's entity and returns the result.
             /// </summary>
-            => Ok(await _dashboardService.GetTopFailureReasonAsync(User.GetEntityId()));
+            => Ok(await _dashboardService.GetTopFailureReasonAsync(User.GetTenantId()));
 
         /// <summary>
         /// Retrieves the average approved score for the current entity.
         /// </summary>
         /// <returns>An <see cref="IActionResult"/> containing the average approved score.</returns>
         /// 
-        [RequireRole("Display Home")]
+        [Authorize(Policy = Permissions.Dashboard.View)]
 
         [HttpGet("avg-approved-score")]
         public async Task<IActionResult> GetAvgApprovedScore()
             /// <summary>
             /// Calls the service to retrieve the average approved score for the current user's entity and returns the result.
             /// </summary>
-            => Ok(await _dashboardService.GetAverageApprovedScoreAsync(User.GetEntityId()));
+            => Ok(await _dashboardService.GetAverageApprovedScoreAsync(User.GetTenantId()));
 
         /// <summary>
         /// Retrieves the average processing time for all entities.
         /// </summary>
         /// <returns>An <see cref="IActionResult"/> containing the average processing time.</returns>
         /// 
-        [RequireRole("Display Home")]
+        [Authorize(Policy = Permissions.Dashboard.View)]
 
         [HttpGet("avg-processing-time")]
         public async Task<IActionResult> GetAvgProcessingTime()
-            /// <summary>
-            /// Calls the service to retrieve the average processing time across all entities and returns the result.
-            /// </summary>
-            => Ok(await _dashboardService.GetAverageProcessingTimeAsync());
+        {
+            var tenantId = User.GetTenantId();
 
-        [RequireRole("Display Home")]
+            return Ok(await _dashboardService.GetAverageProcessingTimeAsync(tenantId));
+        }
+
+        [Authorize(Policy = Permissions.Dashboard.View)]
 
         [HttpGet("apievaluationhistory")]
         public async Task<IActionResult> ApiEvaluationHistory(int EvaluationHistoryId)

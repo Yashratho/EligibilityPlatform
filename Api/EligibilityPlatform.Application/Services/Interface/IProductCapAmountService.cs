@@ -3,9 +3,9 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
-using EligibilityPlatform.Domain.Models;
+using MEligibilityPlatform.Domain.Models;
 
-namespace EligibilityPlatform.Application.Services.Inteface
+namespace MEligibilityPlatform.Application.Services.Interface
 {
     /// <summary>
     /// Service interface for product cap amount management operations.
@@ -24,7 +24,7 @@ namespace EligibilityPlatform.Application.Services.Inteface
         /// Retrieves all product cap amount records.
         /// </summary>
         /// <returns>A task that represents the asynchronous operation, containing a list of <see cref="ProductCapAmountModel"/> objects.</returns>
-        List<ProductCapAmountModel> GetAll();
+        List<ProductCapAmountModel> GetAll(int tenantId);
 
         /// <summary>
         /// Updates an existing product cap amount record.

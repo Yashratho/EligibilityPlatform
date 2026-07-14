@@ -1,4 +1,5 @@
-﻿using System.ComponentModel.DataAnnotations;
+﻿using System;
+using System.ComponentModel.DataAnnotations;
 using System.Data;
 using System.Diagnostics;
 using System.Linq;
@@ -7,20 +8,16 @@ using System.Numerics;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using CsvHelper.Configuration;
-using EligibilityPlatform.Application.Repository;
-using EligibilityPlatform.Application.Services.Inteface;
-using EligibilityPlatform.Application.UnitOfWork;
-using EligibilityPlatform.Domain.Entities;
-using EligibilityPlatform.Domain.Models;
+using MEligibilityPlatform.Application.Services.Interface;
+using MEligibilityPlatform.Application.UnitOfWork;
+using MEligibilityPlatform.Domain.Entities;
+using MEligibilityPlatform.Domain.Models;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
-using SharpYaml.Tokens;
-using Parameter = EligibilityPlatform.Domain.Entities.Parameter;
-using RuleResult = EligibilityPlatform.Domain.Models.RuleResult;
-using ValidationResult = EligibilityPlatform.Domain.Models.ValidationResult;
+using RuleResult = MEligibilityPlatform.Domain.Models.RuleResult;
+using ValidationResult = MEligibilityPlatform.Domain.Models.ValidationResult;
 
-namespace EligibilityPlatform.Application.Services
+namespace MEligibilityPlatform.Application.Services
 {
     /// <summary>
     /// Service class for determining eligible products based on business rules, exceptions, and scoring criteria.
@@ -30,15 +27,16 @@ namespace EligibilityPlatform.Application.Services
     /// </remarks>
     /// <param name="uow">The unit of work instance for database operations.</param>
     /// <param name="evaluationHistoryService">The evaluation history service instance for tracking evaluations.</param>
-    public partial class EligibleProductsService(IUnitOfWork uow, ILogger<EligibleProductsService> logger) : IEligibleProductsService
+    public partial class EligibleProductsService(IUnitOfWork uow, ILogger<EligibleProductsService> logger, IHttpClientFactory httpClientFactory) : IEligibleProductsService
     {
         private readonly IUnitOfWork _uow = uow;
         private readonly ILogger<EligibleProductsService> _logger = logger;
+        private readonly IHttpClientFactory _httpClientFactory = httpClientFactory;
 
         /// <summary>
         /// Retrieves all eligible products for a given entity based on provided key-value parameters.
         /// </summary>
-        /// <param name="entityId">The ID of the entity for which to retrieve eligible products.</param>
+        /// <param name="tenantId">The ID of the entity for which to retrieve eligible products.</param>
         /// <param name="keyValues">A dictionary of parameter IDs and their corresponding values used for eligibility evaluation.</param>
         /// <returns>An <see cref="EligibleAmountResults"/> object containing eligible products with their amounts and validation details.</returns>
         /// <remarks>
@@ -51,16 +49,16 @@ namespace EligibilityPlatform.Application.Services
         /// </remarks>
         /// 
 
-        public EligibleAmountResults GetAllEligibleProducts(int entityId, Dictionary<int, object> keyValues)
+        public EligibleAmountResults GetAllEligibleProducts(int tenantId, Dictionary<int, object> keyValues)
         {
             // Starts a stopwatch to measure execution time
             var stopwatch = Stopwatch.StartNew();
             // Creates a new EligibleAmountResult instance
-            var result = new EligibleAmountResult();
+            EligibleAmountResult result = new();
 
             // Retrieves all products for the specified entity from the repository
             var allProducts = _uow.ProductRepository.Query()
-                 .Where(p => p.EntityId == entityId).Select(p => new Product
+                 .Where(p => p.TenantId == tenantId).Select(p => new Product
                  {
                      ProductId = p.ProductId,
                      ProductName = p.ProductName,
@@ -74,70 +72,71 @@ namespace EligibilityPlatform.Application.Services
             var allProductIds = allProducts.Select(p => p.ProductId).ToList();
 
             // Retrieves all product caps for the specified entity from the repository
-            var productCap = _uow.ProductCapRepository.Query()
-                .Where(p => p.Product.EntityId == entityId)
+            var productCap = _uow.ProductCapRepository.Query().
+                Include(p => p.Product)
+                .Where(p => p.TenantId == tenantId)
                 .ToList();
 
-            // Retrieves exception products with their related data for the specified entity
-            var exceptionProducts = _uow.ExceptionProductRepository.Query()
-           .Include(e => e.ExceptionManagement).AsNoTracking()
-           .Select(e => new ExceptionProduct
-           {
-               ExceptionProductId = e.ExceptionProductId,
-               ExceptionManagementId = e.ExceptionManagementId,
-               ProductId = e.ProductId,
-               ExceptionManagement = e.ExceptionManagement,
-               Product = new Product
-               {
-                   ProductId = e.Product.ProductId,
-                   ProductName = e.Product.ProductName,
-                   CategoryId = e.Product.CategoryId,
-                   EntityId = e.Product.EntityId,
-                   Code = e.Product.Code,
-                   Narrative = e.Product.Narrative,
-                   Description = e.Product.Description,
-                   MimeType = e.Product.MimeType,
-                   UpdatedByDateTime = e.Product.UpdatedByDateTime,
-                   CreatedBy = e.Product.CreatedBy,
-                   CreatedByDateTime = e.Product.CreatedByDateTime,
-                   UpdatedBy = e.Product.UpdatedBy,
-                   IsImport = e.Product.IsImport,
-                   MaxEligibleAmount = e.Product.MaxEligibleAmount,
-                   Category = e.Product.Category,
-                   Entity = e.Product.Entity,
-                   ExceptionProducts = e.Product.ExceptionProducts,
-                   HistoryPcs = e.Product.HistoryPcs,
-                   Pcard = e.Product.Pcard,
-                   ProductCaps = e.Product.ProductCaps,
-                   ProductParams = e.Product.ProductParams,
-                   ProductCapAmounts = e.Product.ProductCapAmounts
-               }
-           })
-           .ToList();
+            // // Retrieves exception products with their related data for the specified entity
+            // var exceptionProducts = _uow.ExceptionProductRepository.Query()
+            //.Include(e => e.ExceptionManagement).AsNoTracking()
+            //.Select(e => new ExceptionProduct
+            //{
+            //    ExceptionProductId = e.ExceptionProductId,
+            //    ExceptionManagementId = e.ExceptionManagementId,
+            //    ProductId = e.ProductId,
+            //    ExceptionManagement = e.ExceptionManagement,
+            //    Product = new Product
+            //    {
+            //        ProductId = e.Product.ProductId,
+            //        ProductName = e.Product.ProductName,
+            //        CategoryId = e.Product.CategoryId,
+            //        TenantId = e.Product.TenantId,
+            //        Code = e.Product.Code,
+            //        ProductImagePath = e.Product.ProductImagePath,
+            //        Narrative = e.Product.Narrative,
+            //        Description = e.Product.Description,
+            //        UpdatedByDateTime = e.Product.UpdatedByDateTime,
+            //        CreatedBy = e.Product.CreatedBy,
+            //        CreatedByDateTime = e.Product.CreatedByDateTime,
+            //        UpdatedBy = e.Product.UpdatedBy,
+            //        IsImport = e.Product.IsImport,
+            //        MaxEligibleAmount = e.Product.MaxEligibleAmount,
+            //        Category = e.Product.Category,
+            //        //Entity = e.Product.Entity,
+            //        ExceptionProducts = e.Product.ExceptionProducts,
+            //        HistoryPcs = e.Product.HistoryPcs,
+            //        Pcard = e.Product.Pcard,
+            //        ProductCaps = e.Product.ProductCaps,
+            //        ProductParams = e.Product.ProductParams,
+            //        ProductCapAmounts = e.Product.ProductCapAmounts
+            //    }
+            //})
+            //.ToList();
 
             // Processes business rules and card validations to determine valid products
-            var (validProductIds, ruleResults) = ProcessRulesAndCards(entityId, keyValues);
+            var (validProductIds, ruleResults) = ProcessRulesAndCards(tenantId, keyValues);
 
             // Retrieves products that don't have associated PCARD configurations
-            var nonPCardEligibilityResults = GetNonPCardProducts(allProducts, entityId);
+            var nonPCardEligibilityResults = GetNonPCardProducts(allProducts, tenantId);
 
             // Identifies products that failed PCARD validation
             var pcardFailProducts = GetFailedPCardProducts(
                 allProducts,
                 validProductIds,
                 ruleResults,
-                entityId);
-            var exceptionRules = _uow.ExceptionManagementRepository.Query();
+                tenantId);
+            //var exceptionRules = _uow.ExceptionManagementRepository.Query();
             // Checks for products with exception handling
-            var exceptionHandledProducts = CheckProductWithException(entityId, keyValues, exceptionRules);
+            //var exceptionHandledProducts = CheckProductWithException(tenantId, keyValues, exceptionRules);
 
             // Processes eligible and non-eligible products based on validation results
             var (eligibleProducts, nonEligibleProducts) = ProcessEligibleProducts(
-                entityId,
+                tenantId,
                 allProducts,
                 productCap,
                 validProductIds,
-                (List<ProductEligibilityResult>)exceptionHandledProducts,
+                //(List<ProductEligibilityResult>)exceptionHandledProducts,
                 nonPCardEligibilityResults,
                 pcardFailProducts,
                 ruleResults,
@@ -151,30 +150,30 @@ namespace EligibilityPlatform.Application.Services
                 .ToList();
 
             // Creates a dictionary to store product eligibility results by product ID
-            var productDict = new Dictionary<int, ProductEligibilityResult>();
+            Dictionary<int, ProductEligibilityResult> productDict = [];
 
             // Processes exception-handled products to update their eligibility information
-            foreach (var exProd in exceptionHandledProducts)
-            {
-                // Finds matching product in the combined list
-                var match = allProductsList.FirstOrDefault(p => p.ProductId == exProd.ProductId);
-                if (match != null)
-                {
-                    // Updates exception product with eligibility details from the match
-                    exProd.EligibleAmount = match.EligibleAmount;
-                    exProd.MaxEligibleAmount = match.MaxEligibleAmount;
-                    exProd.ErrorMessage = match.ErrorMessage;
-                    exProd.IsEligible = match.IsEligible;
-                    exProd.EligibilityPercent = match.EligibilityPercent;
-                }
+            //foreach (var exProd in exceptionHandledProducts)
+            //{
+            //    // Finds matching product in the combined list
+            //    var match = allProductsList.FirstOrDefault(p => p.ProductId == exProd.ProductId);
+            //    if (match != null)
+            //    {
+            //        // Updates exception product with eligibility details from the match
+            //        exProd.EligibleAmount = match.EligibleAmount;
+            //        exProd.MaxEligibleAmount = match.MaxEligibleAmount;
+            //        exProd.ErrorMessage = match.ErrorMessage;
+            //        exProd.IsEligible = match.IsEligible;
+            //        exProd.EligibilityPercent = match.EligibilityPercent;
+            //    }
 
-                // Adds or updates the product in the dictionary
-                productDict[exProd.ProductId] = exProd;
+            //    // Adds or updates the product in the dictionary
+            //    productDict[exProd.ProductId] = exProd;
 
-                // Generates a random probability of default for the product
-                Random probability = new();
-                exProd.ProbabilityOfDefault = probability.Next(1, 101);
-            }
+            //    // Generates a random probability of default for the product
+            //    Random probability = new();
+            //    exProd.ProbabilityOfDefault = probability.Next(1, 101);
+            //}
 
             // Processes all other products that weren't handled by exceptions
             foreach (var prod in allProductsList)
@@ -197,7 +196,7 @@ namespace EligibilityPlatform.Application.Services
             Console.WriteLine("stopwatch");
 
             // Returns the final eligibility results
-            return new EligibleAmountResults
+            return new()
             {
                 Score = result.Score,
                 Products = [.. result.Products.Select(p => new ProductEligibilityResults
@@ -209,7 +208,7 @@ namespace EligibilityPlatform.Application.Services
                     ProbabilityOfDefault = p.ProbabilityOfDefault,
                     MaximumProductCapPercentage = p.EligibilityPercent,
                     Message = p.ErrorMessage,
-                    Iseligible = p.IsEligible,
+                    IsEligible = p.IsEligible,
                     ProductCode=p.ProductCode
 
                 })]
@@ -219,27 +218,27 @@ namespace EligibilityPlatform.Application.Services
         /// <summary>
         /// Processes business rules and card validations to determine which products are valid based on the provided parameters.
         /// </summary>
-        /// <param name="entityId">The ID of the entity for which to process rules.</param>
+        /// <param name="tenantId">The ID of the entity for which to process rules.</param>
         /// <param name="keyValues">A dictionary of parameter IDs and their corresponding values.</param>
         /// <returns>A tuple containing valid product IDs and rule validation results.</returns>
-        private (List<int?> validProductIds, List<RuleResult> ruleResults) ProcessRulesAndCards(int entityId, Dictionary<int, object> keyValues)
+        private (List<int> validProductIds, List<RuleResult> ruleResults) ProcessRulesAndCards(int tenantId, Dictionary<int, object> keyValues)
         {
             // Retrieves rules that match the provided key values
-            var matchedRules = GetMatchRules(entityId, keyValues);
+            var matchedRules = GetMatchRules(tenantId, keyValues);
             // Validates the matched rules against the provided values
-            var ruleResults = ValidateERules(entityId, matchedRules, keyValues);
+            var ruleResults = ValidateERules(tenantId, matchedRules, keyValues);
             // Extracts rule IDs from the validation results
             var ruleIds = ruleResults.Select(r => r.RuleID).ToList();
 
             // Retrieves ECARDs associated with the validated rules
-            var eCards = GetEcardByEruleId(entityId, ruleIds);
+            var eCards = GetEcardByEruleId(tenantId, ruleIds);
             // Validates the ECARDs against the rule results
             var eCardResults = ValidateEcards(eCards, ruleResults);
             // Extracts ECARD IDs from the validation results
             var eCardIds = eCardResults.Select(r => r.EcardID).ToList();
 
             // Retrieves PCARD IDs associated with the validated ECARDs
-            var pCardIds = GetPcardIdByEcards(entityId, eCardIds);
+            var pCardIds = GetPcardIdByEcards(tenantId, eCardIds);
             // Validates the PCARDs against the ECARD results
             var pCardResults = ValidatePcards(pCardIds, eCardResults);
             // Extracts valid PCARD IDs from the validation results
@@ -258,13 +257,13 @@ namespace EligibilityPlatform.Application.Services
         /// Retrieves products that do not have associated PCARD configurations.
         /// </summary>
         /// <param name="allProducts">The complete list of products to filter.</param>
-        /// <param name="entityId">The ID of the entity for which to retrieve products.</param>
+        /// <param name="tenantId">The ID of the entity for which to retrieve products.</param>
         /// <returns>A list of <see cref="ProductEligibilityResult"/> objects for products without PCARDs.</returns>
-        private List<ProductEligibilityResult> GetNonPCardProducts(List<Product> allProducts, int entityId)
+        private List<ProductEligibilityResult> GetNonPCardProducts(List<Product> allProducts, int tenantId)
         {
             // Retrieves all product IDs that have associated PCARD configurations
             var productsWithPcard = _uow.PcardRepository.Query()
-                .Where(pc => pc.Product!.EntityId == entityId)
+                .Where(pc => pc.Product!.TenantId == tenantId)
                 .Select(pc => pc.ProductId)
                 .Distinct()
                 .ToList();
@@ -279,7 +278,7 @@ namespace EligibilityPlatform.Application.Services
                     IsEligible = false,
                     EligibleAmount = 0,
                     IsProcessedByException = false,
-                    ErrorMessage = "Product does not have any Product CARD.",
+                    ErrorMessage = "No PCARDs found",
                     ProductCode= p.Code!
                 })];
         }
@@ -290,31 +289,29 @@ namespace EligibilityPlatform.Application.Services
         /// <param name="allProducts">The complete list of products to evaluate.</param>
         /// <param name="validProductIds">Product IDs that passed validation.</param>
         /// <param name="ruleResults">Results from rule validation.</param>
-        /// <param name="entityId">The ID of the entity for which to evaluate products.</param>
+        /// <param name="tenantId">The ID of the entity for which to evaluate products.</param>
         /// <returns>A list of <see cref="ProductEligibilityResult"/> objects for products that failed PCARD validation.</returns>
         private List<ProductEligibilityResult> GetFailedPCardProducts(
             List<Product> allProducts,
-            List<int?> validProductIds,
+            List<int> validProductIds,
             List<RuleResult> ruleResults,
-            int entityId)
+            int tenantId)
         {
             // Retrieves all product IDs that have PCARD configurations for the entity
             var productIdsWithPcard = _uow.PcardRepository.Query()
-                .Where(p => p.Product != null && p.Product.EntityId == entityId)
+                .Where(p => p.Product != null && p.Product.TenantId == tenantId)
                 .Select(p => p.ProductId)
                 .Distinct()
                 .ToList();
 
             // Filters and converts valid product IDs to a list of integers
             var validIds = (validProductIds ?? [])
-                .Where(x => x.HasValue)
-                .Select(x => x!.Value)
+                .Select(x => x)
                 .ToList();
 
             // Converts PCARD product IDs to a list of integers
             var pcardIds = productIdsWithPcard
-                .Where(x => x.HasValue)
-                .Select(x => x!.Value)
+                .Select(x => x)
                 .ToList();
 
             // Identifies product IDs that have PCARDs but failed validation
@@ -324,12 +321,12 @@ namespace EligibilityPlatform.Application.Services
 
             // Retrieves all PCARDs for the entity
             var allPcards = _uow.PcardRepository.Query()
-                .Where(p => p.ProductId != null && p.Product!.EntityId == entityId)
+                .Where(p => p.Product!.TenantId == tenantId)
                 .ToList();
 
             // Retrieves all ECARDs for the entity
             var allEcards = _uow.EcardRepository.Query()
-                .Where(e => e.EntityId == entityId)
+                .Where(e => e.TenantId == tenantId)
                 .ToList();
 
             // Creates eligibility results for failed products with appropriate error messages
@@ -354,7 +351,7 @@ namespace EligibilityPlatform.Application.Services
         /// <summary>
         /// Processes products to determine their eligibility status and amounts based on various criteria.
         /// </summary>
-        /// <param name="entityId">The ID of the entity for which to process products.</param>
+        /// <param name="tenantId">The ID of the entity for which to process products.</param>
         /// <param name="allProducts">The complete list of products to evaluate.</param>
         /// <param name="productCap">Product cap information for eligibility calculations.</param>
         /// <param name="validProductIds">Product IDs that passed initial validation.</param>
@@ -365,11 +362,11 @@ namespace EligibilityPlatform.Application.Services
         /// <param name="keyValues">A dictionary of parameter IDs and their corresponding values.</param>
         /// <returns>A tuple containing eligible and non-eligible product results.</returns>
         private (List<ProductEligibilityResult> eligibleProducts, List<ProductEligibilityResult> nonEligibleProducts) ProcessEligibleProducts(
-            int entityId,
+            int tenantId,
             List<Product> allProducts,
             List<ProductCap> productCap,
-            List<int?> validProductIds,
-            List<ProductEligibilityResult> exceptionHandledProducts,
+            List<int> validProductIds,
+            //List<ProductEligibilityResult> exceptionHandledProducts,
             List<ProductEligibilityResult> nonPCardEligibilityResults,
             List<ProductEligibilityResult> pcardFailProducts,
             List<RuleResult> ruleResults,
@@ -387,20 +384,19 @@ namespace EligibilityPlatform.Application.Services
                 }).ToList();
 
             // Combines exception-handled and rule-matched products, removing duplicates
-            var productsForEligibilityCheck = exceptionHandledProducts
-                .Concat(ruleMatchedProducts)
+            var productsForEligibilityCheck = ruleMatchedProducts
                 .GroupBy(p => p.ProductId)
                 .Select(g => g.First())
                 .ToList();
 
             // Checks eligible amounts for the combined product list
-            var eligibleAmountResult = CheckEligibleAmount(productsForEligibilityCheck, allProducts, productCap, keyValues);
+            var eligibleAmountResult = CheckEligibleAmount(tenantId, productsForEligibilityCheck, allProducts, productCap, keyValues);
+
             // Extracts eligible product IDs from the result
             var eligibleProductIds = eligibleAmountResult.Products!.Select(p => p.ProductId).Distinct().ToList();
 
             // Creates a set of all product IDs that have been processed in some way
             var handledProductIds = eligibleProductIds
-                .Concat(exceptionHandledProducts.Select(p => p.ProductId))
                 .Concat(nonPCardEligibilityResults.Select(p => p.ProductId))
                 .Concat(pcardFailProducts.Select(p => p.ProductId))
                 .Distinct()
@@ -413,12 +409,12 @@ namespace EligibilityPlatform.Application.Services
 
             // Retrieves all PCARDs for the entity
             var allPcards = _uow.PcardRepository.Query()
-                .Where(p => p.Product!.EntityId == entityId)
+                .Where(p => p.Product!.TenantId == tenantId)
                 .ToList();
 
             // Retrieves all ECARDs for the entity
             var allEcards = _uow.EcardRepository.Query()
-                .Where(e => e.EntityId == entityId)
+                .Where(e => e.TenantId == tenantId)
                 .ToList();
 
             // Creates eligibility results for non-eligible products with appropriate error messages
@@ -495,8 +491,7 @@ namespace EligibilityPlatform.Application.Services
                 return "No Rule Match";
 
             // Returns error message if no rule IDs found
-            if (ruleIds.Count == 0)
-                return $"No Rule IDs found in ECARD expressions for Product ID{productId}";
+
 
             // Creates a comma-separated list of rule IDs for error reporting
             var ruleIdList = string.Join(", ", ruleIds);
@@ -547,6 +542,7 @@ namespace EligibilityPlatform.Application.Services
         /// <param name="keyValues">A dictionary of parameter IDs and their corresponding values.</param>
         /// <returns>An <see cref="EligibleAmountResult"/> object containing eligible amounts and scoring information.</returns>
         public EligibleAmountResult CheckEligibleAmount(
+            int tenantId,
             IEnumerable<ProductEligibilityResult> validateProductIds,
             IEnumerable<Product> products,
             IEnumerable<ProductCap> productCaps,
@@ -557,38 +553,14 @@ namespace EligibilityPlatform.Application.Services
             string Salary = "";
             int score = 0;
 
-            // Retrieves parameter mappings from the repository
-            var parameterMap = _uow.ParameterRepository.Query()
-                .Where(p => keyValues.Keys.Contains(p.ParameterId))
-                .Select(p => new { p.ParameterId, p.ParameterName })
-                .ToList();
+            // Resolves parameters using dynamic binding or fallbacks
+            Age = GetBoundParameterValue("Age", tenantId, keyValues)?.ToString() ?? "";
+            Salary = GetBoundParameterValue("Salary", tenantId, keyValues)?.ToString() ?? "";
 
-            // Processes each parameter to extract relevant values
-            foreach (var param in parameterMap)
+            var scoreVal = GetBoundParameterValue("score", tenantId, keyValues);
+            if (scoreVal != null && int.TryParse(scoreVal.ToString(), out var parsedScore))
             {
-                if (keyValues.TryGetValue(param.ParameterId, out var value))
-                {
-                    var paramName = param.ParameterName?.Trim().ToLower() ?? "";
-
-                    // Extracts age value if parameter name contains "age"
-                    if (paramName.Equals("CustomerAge", StringComparison.OrdinalIgnoreCase))
-                        Age = value?.ToString() ?? "";
-                    // Extracts salary value if parameter name contains "salary"
-                    else if (paramName.Equals("CustomerSalary", StringComparison.OrdinalIgnoreCase))
-                    {
-                        // Exact match "score"
-                        Salary = value?.ToString() ?? "";
-
-                    }
-                    // Extracts score value if parameter name contains "score"
-                    else if (paramName.Equals("score", StringComparison.OrdinalIgnoreCase))
-                    {
-                        // Exact match "score"
-                        if (int.TryParse(value?.ToString(), out var parsedScore))
-                            score = parsedScore;
-                    }
-
-                }
+                score = parsedScore;
             }
 
 
@@ -608,7 +580,7 @@ namespace EligibilityPlatform.Application.Services
 
                 // Retrieves product cap amounts for the current product
                 var ProductCapAmount = _uow.ProductCapAmountRepository.Query()
-                    .Where(p => p.ProductId == item.ProductId);
+                    .Where(p => p.ProductId == item.ProductId && p.TenantId == tenantId);
 
                 // Evaluates each cap amount against provided parameters
                 foreach (var cap in ProductCapAmount)
@@ -616,7 +588,7 @@ namespace EligibilityPlatform.Application.Services
                     bool isValid = true;
 
                     // Validates age criteria if not set to "All"
-                    if (cap?.Age != "All")
+                    if (!string.IsNullOrWhiteSpace(cap?.Age) && cap?.Age != "All")
                     {
                         isValid &= MatchCondition(cap?.Age!, Age);
                     }
@@ -626,13 +598,13 @@ namespace EligibilityPlatform.Application.Services
                     }
 
                     // Validates salary criteria if not set to "All"
-                    if (cap?.Salary != "All")
+                    if (!string.IsNullOrWhiteSpace(cap?.Salary) && cap?.Salary != "All")
                     {
                         isValid &= MatchCondition(cap?.Salary!, Salary);
                     }
                     else
                     {
-                        isValid &= true;
+                        isValid &= true; // No restriction => always valid
                     }
 
                     // If all criteria are valid, sets eligible amount and marks as valid
@@ -669,8 +641,7 @@ namespace EligibilityPlatform.Application.Services
                 // Handles products not processed by exception with valid criteria and matching score range
                 if (item.IsProcessedByException == false && validProduct && count > 0)
                 {
-                    _logger.LogError("652 - Eligible Product: {ProductId}, Score: {Score}, EligibilityPercent: {EligibilityPercent}",
-                        productDetails.ProductId, score, eligibilityPercentage);
+
                     results.Add(new ProductEligibilityResult
                     {
                         ProductId = productDetails.ProductId,
@@ -678,6 +649,7 @@ namespace EligibilityPlatform.Application.Services
                         EligibleAmount = (eligibilityPercentage / 100m) * item.EligibleAmount,
                         EligibilityPercent = eligibilityPercentage,
                         MaxEligibleAmount = item.EligibleAmount,
+                        IsEligible = true,
                         Score = score,
                         ProductCapScore = productCapScore,
                         ProbabilityOfDefault = ProbabilityOfDefault,
@@ -687,8 +659,7 @@ namespace EligibilityPlatform.Application.Services
                 // Handles exception-processed products with valid criteria and matching score range
                 else if (validProduct && count > 0)
                 {
-                    _logger.LogError("669 - Exception Eligible Product: {ProductId}, Score: {Score}, EligibilityPercent: {EligibilityPercent}",
-                        productDetails.ProductId, score, item.EligibilityPercent);
+
                     results.Add(new ProductEligibilityResult
                     {
                         ProductId = productDetails.ProductId,
@@ -710,8 +681,7 @@ namespace EligibilityPlatform.Application.Services
                 // Handles products not processed by exception with valid criteria but no matching score range
                 else if (item.IsProcessedByException == false && validProduct && count <= 0)
                 {
-                    _logger.LogError("691 - Ineligible Product due to Score: {ProductId}, Score: {Score}",
-                        productDetails.ProductId, score);
+
                     results.Add(new ProductEligibilityResult
                     {
                         ProductId = productDetails.ProductId,
@@ -734,8 +704,7 @@ namespace EligibilityPlatform.Application.Services
                 // Handles all other cases (invalid criteria)
                 else
                 {
-                    _logger.LogError("714 - Ineligible Product due to Criteria: {ProductId}, Score: {Score}",
-                        productDetails.ProductId, score);
+
                     results.Add(new ProductEligibilityResult
                     {
                         ProductId = productDetails.ProductId,
@@ -771,7 +740,7 @@ namespace EligibilityPlatform.Application.Services
         /// <param name="expression">The expression to evaluate against.</param>
         /// <param name="input">The input value to test.</param>
         /// <returns>True if the input matches the expression condition, false otherwise.</returns>
-        private static bool MatchCondition(string expression, string input)
+        public static bool MatchCondition(string expression, string input)
         {
             // Returns false if either expression or input is null or whitespace
             if (string.IsNullOrWhiteSpace(expression) || string.IsNullOrWhiteSpace(input))
@@ -782,15 +751,20 @@ namespace EligibilityPlatform.Application.Services
             // Trims whitespace from expression
             expression = expression.Trim();
 
-            // Handles range expressions (e.g., "1000-2000")
+            // Handles range expressions (e.g., "1000-2000" or "-100--50")
             if (expression.Contains('-') && isInputDecimal)
             {
-                var parts = expression.Split('-');
-                if (parts.Length == 2 &&
-                    decimal.TryParse(parts[0], out decimal minVal) &&
-                    decimal.TryParse(parts[1], out decimal maxVal))
+                // Regex to capture two numbers separated by a dash
+                // Handles: 10-20, -10--5, 10--5, -5-10
+                // Group 1: Min, Group 2: Max
+                var match = MyRegex7().Match(expression);
+                if (match.Success)
                 {
-                    return inputValue >= minVal && inputValue <= maxVal;
+                    if (decimal.TryParse(match.Groups[1].Value, out decimal minVal) &&
+                        decimal.TryParse(match.Groups[2].Value, out decimal maxVal))
+                    {
+                        return inputValue >= minVal && inputValue <= maxVal;
+                    }
                 }
             }
 
@@ -832,19 +806,19 @@ namespace EligibilityPlatform.Application.Services
         /// <summary>
         /// Checks products against exception rules to determine special eligibility handling.
         /// </summary>
-        /// <param name="entityId">The ID of the entity for which to check exceptions.</param>
+        /// <param name="tenantId">The ID of the entity for which to check exceptions.</param>
         /// <param name="keyValues">A dictionary of parameter IDs and their corresponding values.</param>
         /// <param name="exceptionProducts">The list of exception products to evaluate.</param>
         /// <returns>A list of <see cref="ProductEligibilityResult"/> objects for products processed through exceptions.</returns>
         public IEnumerable<ProductEligibilityResult> CheckProductWithException(
-       int entityId,
+       int tenantId,
        Dictionary<int, object> keyValues,
        IEnumerable<ExceptionManagement> exceptionRules
       )
         {
             var results = new List<ProductEligibilityResult>();
             var factors = _uow.FactorRepository.Query()
-                .Where(f => f.EntityId == entityId)
+                .Where(f => f.TenantId == tenantId)
                 .ToList();
 
             int score = GetScore(keyValues);
@@ -862,7 +836,7 @@ namespace EligibilityPlatform.Application.Services
                 var keys = ExtractKeysFromExpression(rule.Expression, factors);
                 if (keys.Any(k => !keyValues.ContainsKey(k))) continue;
 
-                var validation = ProcessExpression(entityId, rule.Expression, factors, keyValues, "Rule");
+                var validation = ProcessExpression(tenantId, rule.Expression, factors, keyValues, "Rule");
                 if (!validation.IsValidationPassed) continue;
 
                 double ruleEligibilityPercent = validation.ValidationDetails.Count != 0
@@ -949,7 +923,7 @@ namespace EligibilityPlatform.Application.Services
             var scoreParam = _uow.ParameterRepository.Query()
                 .FirstOrDefault(p =>
                     keyValues.Keys.Contains(p.ParameterId) &&
-                    p.ParameterName!.Trim().ToLower() == "score");
+                    p.ParameterName!.Trim() == "score");
 
             if (scoreParam != null &&
                 keyValues.TryGetValue(scoreParam.ParameterId, out var value))
@@ -962,11 +936,11 @@ namespace EligibilityPlatform.Application.Services
         /// <summary>
         /// Validates a collection of eligibility rules against provided key values.
         /// </summary>
-        /// <param name="entityId">The ID of the entity to validate rules for.</param>
+        /// <param name="tenantId">The ID of the entity to validate rules for.</param>
         /// <param name="erules">The collection of eligibility rules to validate.</param>
         /// <param name="keyValues">The dictionary of key-value pairs containing parameter values for validation.</param>
         /// <returns>A list of RuleResult objects containing validation results for each rule.</returns>
-        public List<RuleResult> ValidateERules(int entityId, List<Erule> erules, Dictionary<int, object> keyValues)
+        public List<RuleResult> ValidateERules(int tenantId, List<Erule> erules, Dictionary<int, object> keyValues)
         {
             ValidationResult result = new();
             List<RuleResult> ruleResults = [];
@@ -979,7 +953,7 @@ namespace EligibilityPlatform.Application.Services
                 /// <summary>
                 /// Validates a specific rule against the provided key values.
                 /// </summary>
-                var validateRuleResults = ValidateRule(entityId, rule.EruleId, keyValues);
+                var validateRuleResults = ValidateRule(tenantId, rule, keyValues);
 
                 /// <summary>
                 /// Removes duplicate validation details by grouping on key properties and selecting the first occurrence.
@@ -1044,15 +1018,15 @@ namespace EligibilityPlatform.Application.Services
         /// <summary>
         /// Retrieves Pcards that match the given Ecard IDs based on their expression evaluation.
         /// </summary>
-        /// <param name="entityId">The ID of the entity to filter Pcards.</param>
+        /// <param name="tenantId">The ID of the entity to filter Pcards.</param>
         /// <param name="ecardIds">The list of Ecard IDs to evaluate in Pcard expressions.</param>
         /// <returns>A list of Pcards whose expressions evaluate to true with the given Ecard IDs.</returns>
-        public List<Pcard> GetPcardIdByEcards(int entityId, List<int> ecardIds)
+        public List<Pcard> GetPcardIdByEcards(int tenantId, List<int> ecardIds)
         {
             /// <summary>
             /// Retrieves all Pcards for the specified entity.
             /// </summary>
-            var allPcards = _uow.PcardRepository.Query().Where(f => f.EntityId == entityId);
+            var allPcards = _uow.PcardRepository.Query().Where(f => f.TenantId == tenantId);
             var matchedPcards = new List<Pcard>();
 
             foreach (var pcard in allPcards)
@@ -1191,15 +1165,15 @@ namespace EligibilityPlatform.Application.Services
         /// <summary>
         /// Retrieves Ecards that reference the given rule IDs in their expressions.
         /// </summary>
-        /// <param name="entityId">The ID of the entity to filter Ecards.</param>
+        /// <param name="tenantId">The ID of the entity to filter Ecards.</param>
         /// <param name="ruleIds">The list of rule IDs to evaluate in Ecard expressions.</param>
         /// <returns>A list of Ecards whose expressions evaluate to true with the given rule IDs.</returns>
-        public List<Ecard> GetEcardByEruleId(int entityId, List<int> ruleIds)
+        public List<Ecard> GetEcardByEruleId(int tenantId, List<int> ruleIds)
         {
             /// <summary>
             /// Retrieves all Ecards for the specified entity.
             /// </summary>
-            var allEcards = _uow.EcardRepository.Query().Where(f => f.EntityId == entityId);
+            var allEcards = _uow.EcardRepository.Query().Where(f => f.TenantId == tenantId);
             var matchedEcards = new List<Ecard>();
 
             foreach (var ecard in allEcards)
@@ -1352,13 +1326,13 @@ namespace EligibilityPlatform.Application.Services
         /// <summary>
         /// Processes an expression by evaluating nested expressions and then the final expression.
         /// </summary>
-        /// <param name="entityId">The ID of the entity being validated.</param>
+        /// <param name="tenantId">The ID of the entity being validated.</param>
         /// <param name="expression">The expression to process.</param>
         /// <param name="entities">The collection of entities used in validation.</param>
         /// <param name="keyValues">The dictionary of key-value pairs for validation.</param>
         /// <param name="type">The type of expression processing ("ECard", "Card", or "Rule").</param>
         /// <returns>A ValidationResult containing the outcome of expression evaluation.</returns>
-        private ValidationResult ProcessExpression(int entityId, string expression, IEnumerable<object> entities, Dictionary<int, object> keyValues, string type)
+        private ValidationResult ProcessExpression(int tenantId, string expression, IEnumerable<object> entities, Dictionary<int, object> keyValues, string type)
         {
             var validationDetails = new List<ValidationDetail>();
 
@@ -1373,7 +1347,7 @@ namespace EligibilityPlatform.Application.Services
             while (expression.Contains('('))
             {
                 var innerMostExpression = GetInnerMostExpression(expression);
-                var innerResult = ProcessExpression(entityId, innerMostExpression, entities, keyValues, type);
+                var innerResult = ProcessExpression(tenantId, innerMostExpression, entities, keyValues, type);
 
                 /// <summary>
                 /// Replaces the inner expression with its boolean result ("true" or "false").
@@ -1385,7 +1359,7 @@ namespace EligibilityPlatform.Application.Services
             /// <summary>
             /// Evaluates the final processed expression.
             /// </summary>
-            var finalResult = EvaluateExpression(entityId, expression, entities, keyValues, type);
+            var finalResult = EvaluateExpression(tenantId, expression, entities, keyValues, type);
             validationDetails.AddRange(finalResult.ValidationDetails);
 
             var errorMessages = validationDetails
@@ -1432,13 +1406,13 @@ namespace EligibilityPlatform.Application.Services
         /// <summary>
         /// Evaluates a boolean expression by splitting into OR and AND components.
         /// </summary>
-        /// <param name="entityId">The ID of the entity being validated.</param>
+        /// <param name="tenantId">The ID of the entity being validated.</param>
         /// <param name="expression">The expression to evaluate.</param>
         /// <param name="entities">The collection of entities used in validation.</param>
         /// <param name="keyValues">The dictionary of key-value pairs for validation.</param>
         /// <param name="type">The type of expression evaluation ("ECard", "Card", or "Rule").</param>
         /// <returns>A ValidationResult containing the evaluation outcome.</returns>
-        private ValidationResult EvaluateExpression(int entityId, string expression, IEnumerable<object> entities, Dictionary<int, object> keyValues, string type)
+        private ValidationResult EvaluateExpression(int tenantId, string expression, IEnumerable<object> entities, Dictionary<int, object> keyValues, string type)
         {
             var validationDetails = new List<ValidationDetail>();
             var Errors = new List<string>();
@@ -1478,7 +1452,7 @@ namespace EligibilityPlatform.Application.Services
                     /// <summary>
                     /// Validates the entity component of the expression.
                     /// </summary>
-                    var result = ValidateEntity(entityId, andPart, entities, keyValues, type);
+                    var result = ValidateEntity(tenantId, andPart, entities, keyValues, type);
                     andList.Add(result.IsValidationPassed);
                     validationDetails.AddRange(result.ValidationDetails);
                     Errors.AddRange(result.ErrorMessage ?? []);
@@ -1538,13 +1512,13 @@ namespace EligibilityPlatform.Application.Services
         /// <summary>
         /// Validates an entity component of an expression based on its type.
         /// </summary>
-        /// <param name="entityId">The ID of the entity being validated.</param>
-        /// <param name="entityIdStr">The entity identifier string to validate.</param>
+        /// <param name="tenantId">The ID of the entity being validated.</param>
+        /// <param name="tenantIdStr">The entity identifier string to validate.</param>
         /// <param name="entities">The collection of entities used in validation.</param>
         /// <param name="keyValues">The dictionary of key-value pairs for validation.</param>
         /// <param name="type">The type of entity validation ("ECard", "Card", or "Rule").</param>
         /// <returns>A ValidationResult containing the validation outcome.</returns>
-        private ValidationResult ValidateEntity(int entityId, string entityIdStr, IEnumerable<object> entities, Dictionary<int, object> keyValues, string type)
+        private ValidationResult ValidateEntity(int tenantId, string tenantIdStr, IEnumerable<object> entities, Dictionary<int, object> keyValues, string type)
         {
             var validationDetails = new List<ValidationDetail>();
             var isValidationPassed = false;
@@ -1569,10 +1543,10 @@ namespace EligibilityPlatform.Application.Services
                     /// Validates an ECard entity.
                     /// </summary>
                     var list = (IEnumerable<Ecard>)entities;
-                    var eCard = list.FirstOrDefault(x => x.EcardId == int.Parse(entityIdStr));
+                    var eCard = list.FirstOrDefault(x => x.EcardId == int.Parse(tenantIdStr));
                     if (eCard != null)
                     {
-                        var validateCardResult = ValidateCard(entityId, eCard, keyValues);
+                        var validateCardResult = ValidateCard(tenantId, eCard, keyValues);
                         isValidationPassed = validateCardResult.IsValidationPassed;
                         validationDetails.AddRange(validateCardResult.ValidationDetails);
                     }
@@ -1582,7 +1556,7 @@ namespace EligibilityPlatform.Application.Services
                     /// <summary>
                     /// Validates a Card entity by rule ID.
                     /// </summary>
-                    var cardResult = ValidateRule(entityId, int.Parse(entityIdStr), keyValues);
+                    var cardResult = ValidateRule(tenantId, int.Parse(tenantIdStr), keyValues);
                     isValidationPassed = cardResult.IsValidationPassed;
                     validationDetails.AddRange(cardResult.ValidationDetails);
                     break;
@@ -1594,7 +1568,7 @@ namespace EligibilityPlatform.Application.Services
                         /// </summary>
                         var conditions = _uow.ConditionRepository.GetAll();
 
-                        var normalizedEntityStr = entityIdStr
+                        var normalizedEntityStr = tenantIdStr
                             .Replace(" ", "")
                             .ToLowerInvariant();
 
@@ -1605,6 +1579,7 @@ namespace EligibilityPlatform.Application.Services
                         {
                             foreach (var condition in conditions.OrderByDescending(c => c.ConditionValue!.Length))
                             {
+                                var match = MyRegex6().Match(block);
                                 string[] facts = [];
 
                                 if (condition.ConditionValue != null)
@@ -1612,11 +1587,16 @@ namespace EligibilityPlatform.Application.Services
                                     var normalizedCondition = condition.ConditionValue
                                         .Replace(" ", "")
                                         .ToLowerInvariant();
+                                    var op = match.Groups[2].Value.ToLowerInvariant();
 
-                                    facts = block.Split(
-                                        normalizedCondition,
-                                        StringSplitOptions.None
-                                    );
+                                    if (!string.Equals(op, normalizedCondition, StringComparison.OrdinalIgnoreCase))
+                                        continue;
+
+                                    facts =
+                                    [
+                                        match.Groups[1].Value,
+                                        match.Groups[3].Value
+                                    ];
                                 }
 
                                 if (facts.Length != 2)
@@ -1630,6 +1610,7 @@ namespace EligibilityPlatform.Application.Services
                                     continue;
 
                                 var compareValue = facts[1]?.Replace(" ", "") ?? "";
+                                var factorForParam = factors.FirstOrDefault(x => x.ParameterId == parsedValue);
 
                                 // Case 1: Range (e.g., "18000-20000")
                                 if (compareValue.Contains('-'))
@@ -1645,6 +1626,13 @@ namespace EligibilityPlatform.Application.Services
                                             decimal.TryParse(x.Value2, out var fEnd) &&
                                             fStart == startVal &&
                                             fEnd == endVal);
+
+                                        if (factor == null)
+                                        {
+                                            factor = factorForParam ?? new Factor { ParameterId = parsedValue };
+                                            factor.Value1 = parts[0];
+                                            factor.Value2 = parts[1];
+                                        }
                                     }
                                 }
                                 else
@@ -1655,51 +1643,70 @@ namespace EligibilityPlatform.Application.Services
                                             x.Value1?.Replace(" ", ""),
                                             compareValue,
                                             StringComparison.OrdinalIgnoreCase));
+
+                                    if (factor == null)
+                                    {
+                                        factor = factorForParam ?? new Factor { ParameterId = parsedValue };
+                                        factor.Value1 = compareValue;
+                                    }
                                 }
 
                                 if (factor == null)
                                     continue;
 
-
-                                var parameter = _uow.ParameterRepository.GetById(factor.ParameterId!.Value);
-                                var datatype = _uow.DataTypeRepository.GetById(parameter.DataTypeId!.Value);
-
-                                string? codeValue = null;
-                                string? nameValue = null;
-
-                                string baseParameterName = parameter.ParameterName!;
-
-                                if (baseParameterName.EndsWith("Name", StringComparison.OrdinalIgnoreCase))
-                                    baseParameterName = baseParameterName[..^4];
-                                else if (baseParameterName.EndsWith("Code", StringComparison.OrdinalIgnoreCase))
-                                    baseParameterName = baseParameterName[..^4];
-
-                                foreach (var kv in keyValues)
+                                if (string.IsNullOrWhiteSpace(factor.FactorName) && !string.IsNullOrWhiteSpace(factorForParam?.FactorName))
                                 {
-                                    var kvParam = _uow.ParameterRepository.GetById(kv.Key);
-                                    if (kvParam?.ParameterName == null) continue;
-
-                                    if (kvParam.ParameterName.Equals(baseParameterName + "Code",
-                                        StringComparison.OrdinalIgnoreCase))
-                                        codeValue = kv.Value?.ToString();
-                                    else if (kvParam.ParameterName.Equals(baseParameterName + "Name",
-                                        StringComparison.OrdinalIgnoreCase))
-                                        nameValue = kv.Value?.ToString();
+                                    factor.FactorName = factorForParam!.FactorName;
                                 }
+
+                                string? datatypeName = null;
+                                var parameterRepo = _uow.ParameterRepository;
+                                if (parameterRepo != null)
+                                {
+                                    var parameter = parameterRepo.GetById(factor.ParameterId);
+                                    if (parameter != null)
+                                    {
+                                        var datatypeRepo = _uow.DataTypeRepository;
+                                        datatypeName = datatypeRepo?.GetById(parameter.DataTypeId ?? 0)?.DataTypeName;
+                                    }
+                                }
+
+                                //string? codeValue = null;
+                                //string? nameValue = null;
+
+                                //string baseParameterName = parameter.ParameterName!;
+
+                                //if (baseParameterName.EndsWith("Name", StringComparison.OrdinalIgnoreCase))
+                                //    baseParameterName = baseParameterName[..^4];
+                                //else if (baseParameterName.EndsWith("Code", StringComparison.OrdinalIgnoreCase))
+                                //    baseParameterName = baseParameterName[..^4];
+
+                                //foreach (var kv in keyValues)
+                                //{
+                                //    var kvParam = _uow.ParameterRepository.GetById(kv.Key);
+                                //    if (kvParam?.ParameterName == null) continue;
+
+                                //    if (kvParam.ParameterName.Equals(baseParameterName + "Code",
+                                //        StringComparison.OrdinalIgnoreCase))
+                                //        codeValue = kv.Value?.ToString();
+                                //    else if (kvParam.ParameterName.Equals(baseParameterName + "Name",
+                                //        StringComparison.OrdinalIgnoreCase))
+                                //        nameValue = kv.Value?.ToString();
+                                //}
 
                                 object valueToValidate;
 
-                                if (!string.IsNullOrEmpty(codeValue) || !string.IsNullOrEmpty(nameValue))
-                                {
-                                    valueToValidate = new { Code = codeValue, Name = nameValue };
-                                }
-                                else
-                                {
-                                    keyValues.TryGetValue(factor.ParameterId!.Value, out var rawValue);
-                                    valueToValidate = rawValue!;
-                                }
+                                //if (!string.IsNullOrEmpty(codeValue) || !string.IsNullOrEmpty(nameValue))
+                                //{
+                                //    valueToValidate = new { Code = codeValue, Name = nameValue };
+                                //}
+                                //else
+                                //{
+                                keyValues.TryGetValue(factor.ParameterId, out var rawValue);
+                                valueToValidate = rawValue!;
+                                //}
 
-                                var detail = Validate(condition, factor, valueToValidate, datatype.DataTypeName);
+                                var detail = Validate(condition, factor, valueToValidate, tenantId, datatypeName);
                                 detail.ParameterId = factor.ParameterId;
                                 detail.FactorName = factor.FactorName;
                                 isValidationPassed = detail.IsValid;
@@ -1736,27 +1743,32 @@ namespace EligibilityPlatform.Application.Services
         /// <summary>
         /// Validates an ECard by processing its expression.
         /// </summary>
-        /// <param name="entityId">The ID of the entity being validated.</param>
+        /// <param name="tenantId">The ID of the entity being validated.</param>
         /// <param name="card">The ECard to validate.</param>
         /// <param name="keyValues">The dictionary of key-value pairs for validation.</param>
         /// <returns>A ValidationResult containing the validation outcome.</returns>
-        private ValidationResult ValidateCard(int entityId, Ecard card, Dictionary<int, object> keyValues)
+        private ValidationResult ValidateCard(int tenantId, Ecard card, Dictionary<int, object> keyValues)
         {
-            return ProcessExpression(entityId, card.Expression, [], keyValues, "Card");
+            return ProcessExpression(tenantId, card.Expression, [], keyValues, "Card");
         }
 
         /// <summary>
         /// Validates a rule by processing its expression.
         /// </summary>
-        /// <param name="entityId">The ID of the entity being validated.</param>
+        /// <param name="tenantId">The ID of the entity being validated.</param>
         /// <param name="ruleId">The ID of the rule to validate.</param>
         /// <param name="keyValues">The dictionary of key-value pairs for validation.</param>
         /// <returns>A ValidationResult containing the validation outcome.</returns>
-        private ValidationResult ValidateRule(int entityId, int ruleId, Dictionary<int, object> keyValues)
+        private ValidationResult ValidateRule(int tenantId, int ruleId, Dictionary<int, object> keyValues)
         {
-            var rule = _uow.EruleRepository.Query().First(f => f.EruleId == ruleId && f.EntityId == entityId);
-            var factors = _uow.FactorRepository.Query().Where(f => f.EntityId == entityId);
-            return ProcessExpression(entityId, rule.Expression, factors, keyValues, "Rule");
+            var rule = _uow.EruleRepository.Query().First(f => f.EruleId == ruleId && f.TenantId == tenantId);
+            var factors = _uow.FactorRepository.Query().Where(f => f.TenantId == tenantId);
+            return ProcessExpression(tenantId, rule.Expression, factors, keyValues, "Rule");
+        }
+        private ValidationResult ValidateRule(int tenantId, Erule rule, Dictionary<int, object> keyValues)
+        {
+            var factors = _uow.FactorRepository.Query().Where(f => f.TenantId == tenantId);
+            return ProcessExpression(tenantId, rule.Expression, factors, keyValues, "Rule");
         }
 
         /// <summary>
@@ -1768,34 +1780,33 @@ namespace EligibilityPlatform.Application.Services
         /// <param name="datatype">The data type of the values being compared.</param>
         /// <param name="productId">The ID of the product being validated (optional).</param>
         /// <returns>A ValidationDetail containing the validation outcome.</returns>
-        private ValidationDetail Validate(Condition condition, Factor factor, object value, string? datatype = null, int? productId = null)
+        private ValidationDetail Validate(Condition condition, Factor factor, object value, int tenantId, string? datatype = null, int? productId = null)
         {
 
-            string? codeValue = null;
-            string? nameValue = null;
+            //string? codeValue = null;
+            //string? nameValue = null;
             string? providedValue = null;
 
             // If value has Code/Name properties
             if (value != null)
             {
                 var type = value.GetType();
-                var codeProp = type.GetProperty("Code");
-                var nameProp = type.GetProperty("Name");
+                //var codeProp = type.GetProperty("Code");
+                //var nameProp = type.GetProperty("Name");
 
-                if (codeProp != null || nameProp != null)
-                {
-                    codeValue = codeProp?.GetValue(value)?.ToString();
-                    nameValue = nameProp?.GetValue(value)?.ToString();
+                //if (codeProp != null || nameProp != null)
+                //{
+                //    codeValue = codeProp?.GetValue(value)?.ToString();
+                //    nameValue = nameProp?.GetValue(value)?.ToString();
 
-                    // For display and comparison purposes, combine them
-                    providedValue = string.IsNullOrEmpty(codeValue) ? nameValue :
-                                    string.IsNullOrEmpty(nameValue) ? codeValue :
-                                    $"{codeValue}-{nameValue}";
-                }
-                else
-                {
-                    providedValue = value.ToString();
-                }
+                //    // For display and comparison purposes, combine them
+                //    providedValue = string.IsNullOrEmpty(codeValue) ? nameValue :
+                //                    string.IsNullOrEmpty(nameValue) ? codeValue :
+                //                    $"{codeValue}-{nameValue}";
+                //}
+
+                providedValue = value.ToString();
+
             }
             var validationResult = new ValidationDetail
             {
@@ -1878,31 +1889,24 @@ namespace EligibilityPlatform.Application.Services
                         }
 
                         // Try to find the list by its name
-                        var list = _uow.ManagedListRepository.Query()
-                            .FirstOrDefault(l => l.ListName == listName);
+                        var list = _uow.ManagedListRepository.Query().FirstOrDefault(l => l.ListName == listName && tenantId == l.TenantId);
 
                         // If list doesn't exist, assume the value must match Value1 directly
                         if (list == null)
                         {
-                            validationResult.IsValid =
-                                string.Equals(listName, validationResult.ProvidedValue?.Trim(), StringComparison.OrdinalIgnoreCase);
+                            validationResult.IsValid = string.Equals(listName, validationResult.ProvidedValue?.Trim(), StringComparison.OrdinalIgnoreCase);
                             break;
                         }
-
                         // Fetch items belonging to that list
                         var listId = list.ListId;
-                        var listItems = _uow.ListItemRepository.Query()
-                            .Where(l => l.ListId == listId)
-                            .Select(l => l.ItemName)
-                            .ToList();
+                        var listItems = _uow.ListItemRepository.Query().Where(l => l.ListId == listId && l.TenantId == tenantId).Select(l => l.ItemName).ToList();
 
                         // Validate provided value exists in list items
-                        var existsInDb = listItems.Any(item =>
-                              string.Equals(item?.Trim(), nameValue?.Trim(), StringComparison.OrdinalIgnoreCase));
-                        var existsInMemory = _uow.ListItemRepository
-                             .ExistsInMemory(listId, nameValue ?? "");
+                        var existsInDb = listItems.Any(item => string.Equals(item?.Trim(), providedValue?.Trim(), StringComparison.OrdinalIgnoreCase));
+                        //var existsInMemory = _uow.ListItemRepository
+                        //     .ExistsInMemory(listId, nameValue ?? "");
 
-                        var exists = existsInDb || existsInMemory;
+                        var exists = existsInDb;
 
                         if (exists)
                         {
@@ -1911,24 +1915,8 @@ namespace EligibilityPlatform.Application.Services
                         }
                         else
                         {
-                            //  Not found  Add new value to the list
-
-                            var newItem = new ListItem
-                            {
-                                ListId = listId,
-                                Code = codeValue ?? "",
-                                ItemName = nameValue ?? "",
-                                CreatedByDateTime = DateTime.Now,
-                                UpdatedByDateTime = DateTime.Now,
-                                CreatedBy = "System",
-
-                            };
-
-                            _uow.ListItemRepository.Add(newItem, true);
-                            // commit to DB
-
                             //  Mark validation as successful after adding
-                            validationResult.IsValid = true;
+                            validationResult.IsValid = false;
                         }
 
                         break;
@@ -1945,17 +1933,16 @@ namespace EligibilityPlatform.Application.Services
                         }
 
                         var list = _uow.ManagedListRepository.Query()
-                            .FirstOrDefault(l => l.ListName == listName);
+                            .FirstOrDefault(l => l.ListName == listName && l.TenantId == tenantId);
 
                         if (list == null)
                         {
                             validationResult.IsValid = true;
                             break;
                         }
-
                         var listId = list.ListId;
                         var listItems = _uow.ListItemRepository.Query()
-                            .Where(l => l.ListId == listId)
+                            .Where(l => l.ListId == listId && l.TenantId == tenantId)
                             .Select(l => l.ItemName)
                             .ToList();
 
@@ -1976,7 +1963,7 @@ namespace EligibilityPlatform.Application.Services
                 /// <summary>
                 /// Adds a descriptive error message for failed validation.
                 /// </summary>
-                validationResult.ErrorMessage.Add($"{factor.Parameter!.ParameterName} Factor {factor.FactorName}");
+                validationResult.ErrorMessage.Add($"{factor.ParameterId} Factor {factor.FactorName}");
             }
 
 
@@ -2033,10 +2020,9 @@ namespace EligibilityPlatform.Application.Services
                 foreach (var factor in factors)
                 {
                     if (!string.IsNullOrWhiteSpace(factor.FactorName) &&
-                        cond.StartsWith(factor.ParameterId?.ToString() ?? "", StringComparison.OrdinalIgnoreCase))
+                        cond.StartsWith(factor.ParameterId.ToString() ?? "", StringComparison.OrdinalIgnoreCase))
                     {
-                        if (factor.ParameterId.HasValue)
-                            keys.Add(factor.ParameterId.Value);
+                        keys.Add(factor.ParameterId);
                     }
                 }
             }
@@ -2047,29 +2033,28 @@ namespace EligibilityPlatform.Application.Services
         /// <summary>
         /// Retrieves rules that match all required parameter keys in the provided key values.
         /// </summary>
-        /// <param name="entityId">The ID of the entity to filter rules.</param>
+        /// <param name="tenantId">The ID of the entity to filter rules.</param>
         /// <param name="keyValues">The dictionary of key-value pairs to match against rule requirements.</param>
         /// <returns>A list of rules where all required parameters are present in the key values.</returns>
-        private List<Erule> GetMatchRules(int entityId, Dictionary<int, object> keyValues)
+        private List<Erule> GetMatchRules(int tenantId, Dictionary<int, object> keyValues)
         {
             var now = DateTime.Now;
 
             /// <summary>
             /// Retrieves active rules valid for the current time.
             /// </summary>
-            var eRules = _uow.EruleRepository.Query()
-         .Where(f => f.EntityId == entityId
+            var eRules = _uow.EruleRepository.Query().Where(f => f.TenantId == tenantId
                      && f.EruleMaster != null
                      && f.EruleMaster.IsActive
                      && (f.ValidFrom <= now && (!f.ValidTo.HasValue || f.ValidTo >= now)))
-         .GroupBy(f => f.EruleMasterId) // group by master id
-         .Select(g => g.OrderByDescending(f => f.Version).First()) // pick highest version
-         .ToList();
+                     .GroupBy(f => f.EruleMasterId) // group by master id
+                     .Select(g => g.OrderByDescending(f => f.Version).First()) // pick highest version
+                     .ToList();
             /// <summary>
             /// Retrieves all factors for the entity to resolve FactorName to ParameterId.
             /// </summary>
             var factors = _uow.FactorRepository.Query()
-                .Where(f => f.EntityId == entityId && f.ParameterId.HasValue)
+                .Where(f => f.TenantId == tenantId)
                 .ToList();
 
             var matchRules = new List<Erule>();
@@ -2095,587 +2080,487 @@ namespace EligibilityPlatform.Application.Services
 
         [GeneratedRegex(@"\d+")]
         private static partial Regex MyRegex();
-
-
-
-        public async Task<BREIntegrationResponses> ProcessBREIntegration(Dictionary<string, object> KeyValues, int EntityId, string? RequestId)
+        public async Task<BREIntegrationResponses> ProcessBREIntegration(Dictionary<string, object> KeyValues, int TenantId, string? RequestId)
         {
             var stopwatch = Stopwatch.StartNew();
             var requestId = RequestId ?? Guid.NewGuid().ToString();
-            var allMandatoryParams = _uow.ParameterRepository.Query()
-    .Where(p => p.IsMandatory && p.EntityId == EntityId)
-    .ToList();
 
-            // Count how many mandatory parameters are present in KeyValues (case-insensitive)
-            var isMandatoryTrue = allMandatoryParams
-                .Count(p => KeyValues.Keys.Any(k => string.Equals(k, p.ParameterName, StringComparison.OrdinalIgnoreCase)));
+            var allMandatoryParams = _uow.ParameterRepository.Query().Where(p => p.IsMandatory && p.TenantId == TenantId).ToList();
 
-            var isMandatoryPassed = isMandatoryTrue == allMandatoryParams.Count;
-            if (!isMandatoryPassed)
-            {
-                // Collect missing parameters
-                var missingParams = allMandatoryParams
-                    .Where(p => !KeyValues.ContainsKey(p.ParameterName!))
+            //  Validate Mandatory Parameters
+            var validationResponse = ValidateMandatoryParameters(KeyValues, requestId, allMandatoryParams);
+            if (validationResponse != null) return validationResponse;
 
-                    .ToList();
+            // Resolve NationalId and LoanNo for Evaluation History
+            var nationalId = GetBoundParameterValue("NationalId", TenantId, [], KeyValues)?.ToString();
+            var loanNo = GetBoundParameterValue("LoanNo", TenantId, [], KeyValues)?.ToString();
 
-                return new BREIntegrationResponses
-                {
-                    RequestId = requestId,
-                    Message = "Please fill in the mandatory fields.",
-                    MandatoryParameters = [.. missingParams.Select(missingParams => missingParams.ParameterName!)],
-
-                };
-            }
-            var nationalIdKey = KeyValues.Keys
-       .FirstOrDefault(k =>
-           k.Equals("NationalId", StringComparison.OrdinalIgnoreCase) ||
-           k.Equals("NationalIdNumber", StringComparison.OrdinalIgnoreCase)
-       );
-
-            var nationalId = nationalIdKey != null ? KeyValues[nationalIdKey]?.ToString() : null;
-
-            // Extract LoanNo
-            var loanNo = KeyValues.TryGetValue("LoanNo", out object? value)
-                ? value?.ToString()
-                : null;
-            var mustFieldsMissing = new List<string>();
-
-            if (string.IsNullOrWhiteSpace(nationalId))
-                mustFieldsMissing.Add("NationalIdNumber");
-
-            if (string.IsNullOrWhiteSpace(loanNo))
-                mustFieldsMissing.Add("LoanNo");
-
-            if (mustFieldsMissing.Count != 0)
+            if (string.IsNullOrWhiteSpace(nationalId) || string.IsNullOrWhiteSpace(loanNo))
             {
                 return new BREIntegrationResponses
                 {
                     RequestId = requestId,
-                    Message = "Both LoanNo and NationalIdNumber are required.",
-                    MandatoryParameters = mustFieldsMissing
+                    Message = "Both LoanNo and NationalId are required.",
+                    MandatoryParameters = ["NationalId", "LoanNo"]
                 };
             }
-            // Check duplicate evaluation record
-            //if (!string.IsNullOrWhiteSpace(nationalId) && !string.IsNullOrWhiteSpace(loanNo))
-            //{
-            //    var alreadyExists = _uow.EvaluationHistoryRepository.Query()
-            //        .Any(e => e.NationalId.ToLower() == nationalId.ToLower() && e.LoanNo.ToLower() == loanNo.ToLower());
 
-            //    if (alreadyExists)
-            //    {
-            //        return new BREIntegrationResponses
-            //        {
-            //            RequestId = requestId,
-            //            Message = $"This customer with National ID {nationalId} and Loan No {loanNo} has been evaluated already.",
-            //        };
-            //    }
-            //}
-
-            var listValidationResult = ValidateListTypeParameters(KeyValues, EntityId, requestId);
-            if (listValidationResult != null)
-            {
-                return listValidationResult;
-            }
-            var evaluation = new EvaluationHistory
-            {
-                EntityId = EntityId,
-                EvaluationTimeStamp = DateTime.Now,
-                NationalId = nationalId!,
-                LoanNo = loanNo!
-            };
-
-            // Step: Save initial evaluation to get ID
-            _uow.EvaluationHistoryRepository.Add(evaluation);
-            await _uow.CompleteAsync();
+            //  Initialize Evaluation History
+            var evaluation = await InitializeEvaluation(TenantId, nationalId, loanNo);
 
             try
             {
-                // Step 1: Load all internal parameters
-                var parameters = _uow.ParameterRepository.GetAll().ToList();
+                // Fetch necessary data
+                var parameters = _uow.ParameterRepository.Query().Where(t => t.TenantId == TenantId).ToList();
+                var apiParameters = _uow.ApiParametersRepository.Query().Where(t => t.TenantId == TenantId).ToList();
+                var apiMappings = _uow.ApiParameterMapsRepository.Query().Where(t => t.TenantId == TenantId).ToList();
 
-                // Step 2: Build a dictionary (ParameterId => Value) from passed KeyValues
-                var parameterDictionary = new Dictionary<int, object>();
+                //  Resolve Parameters
+                var parameterDictionary = MapParameterNamesToIds(KeyValues, TenantId, parameters);
 
+                //  Call External APIs and Merge Results
+                var keyValuesForEligibility = await CallExternalApis(parameterDictionary, evaluation, apiParameters, apiMappings, parameters, TenantId);
 
-                foreach (var kv in KeyValues)
-                {
-                    var parameterName = kv.Key?.Trim();
-                    var parameterValue = kv.Value;
-
-                    if (string.IsNullOrWhiteSpace(parameterName))
-                        continue;
-
-                    var normalizedInputName = new string([.. parameterName.Where(c => !char.IsWhiteSpace(c))]).ToLower();
-
-                    var parameter = parameters.FirstOrDefault(p =>
-                        p.EntityId == EntityId &&
-                        !string.IsNullOrWhiteSpace(p.ParameterName) &&
-                        new string([.. p.ParameterName.Where(c => !char.IsWhiteSpace(c))]).Equals(normalizedInputName
-                        , StringComparison.CurrentCultureIgnoreCase)
-                    );
-
-                    if (parameter != null)
-                    {
-                        parameterDictionary[parameter.ParameterId] = parameterValue;
-                    }
-                }
-                // Step 3: Load API Parameters + Mappings
-                var apiParameters = _uow.ApiParametersRepository
-                    .GetAll()
-                    .ToList();
-
-                var apiParameterIds = apiParameters.Select(ap => ap.ApiParamterId).ToList();
-
-                var apiMappings = _uow.ApiParameterMapsRepository
-                    .GetAll()
-                    .Where(map => apiParameterIds.Contains(map.ApiParameterId))
-                    .ToList();
-
-
-
-                var externalApiResults = await CallAllExternalApisDynamic(parameterDictionary, evaluation);
-
-                // Merge internal + external parameters into final key-value set
-                var keyValuesForEligibility = new Dictionary<int, object>(parameterDictionary);
-                string Normalize(string name)
-                {
-                    if (string.IsNullOrWhiteSpace(name)) return string.Empty;
-                    return MyRegex2().Replace(name.Trim(), "").ToLowerInvariant();
-                }
-                var skipWords = new[] { "message", "error", "success" };
-
-                bool ShouldSkip(string name)
-                {
-                    var norm = Normalize(name);
-                    return skipWords.Any(sw => norm.Contains(sw));
-                }
-
-
-
-                //  Keep track of logs for debugging
-                var mappingLogs = new List<string>();
-
-                var updatedParamIds = new HashSet<int>();
-
-                foreach (var apiResult in externalApiResults)
-                {
-                    var flattened = FlattenJson(apiResult.Value);
-
-                    foreach (var kv in flattened)
-                    {
-                        var outputNameRaw = kv.Key?.Trim();
-                        var outputValue = kv.Value;
-
-                        if (string.IsNullOrWhiteSpace(outputNameRaw))
-                            continue;
-
-                        if (ShouldSkip(outputNameRaw))
-                            continue;
-
-                        var normalizedOutputName = Normalize(outputNameRaw);
-
-                        //  Try to find API parameter (Output direction)
-                        var apiOutputParam = apiParameters.FirstOrDefault(ap =>
-                            ap.ParameterDirection.Equals("Output", StringComparison.OrdinalIgnoreCase) &&
-                            Normalize(ap.ParameterName ?? "") == normalizedOutputName);
-
-                        bool isMapped = false;
-
-                        if (apiOutputParam != null)
-                        {
-                            //Try to find mapping for this API Output parameter
-                            var apiMap = apiMappings.FirstOrDefault(m => m.ApiParameterId == apiOutputParam.ApiParamterId);
-                            if (apiMap != null)
-                            {
-                                var mappedInternalParam = parameters.FirstOrDefault(p => p.ParameterId == apiMap.ParameterId);
-                                if (mappedInternalParam != null)
-                                {
-                                    //: Only add if not already present from internal parameters
-                                    if (!keyValuesForEligibility.ContainsKey(mappedInternalParam.ParameterId))
-                                    {
-                                        keyValuesForEligibility[mappedInternalParam.ParameterId] = outputValue!;
-                                        updatedParamIds.Add(mappedInternalParam.ParameterId);
-                                    }
-                                    isMapped = true;
-                                }
-                            }
-
-                            // If no mapping, try direct match
-                            if (!isMapped)
-                            {
-                                var directInternal = parameters.FirstOrDefault(p =>
-                                    Normalize(p.ParameterName ?? "") == Normalize(apiOutputParam.ParameterName ?? ""));
-
-                                if (directInternal != null)
-                                {
-                                    // Only add if not already present from internal parameters
-                                    if (!keyValuesForEligibility.ContainsKey(directInternal.ParameterId))
-                                    {
-                                        keyValuesForEligibility[directInternal.ParameterId] = outputValue!;
-                                        updatedParamIds.Add(directInternal.ParameterId);
-                                    }
-                                    isMapped = true;
-                                }
-                            }
-                        }
-
-                        // Fallback to direct internal parameter name match
-                        if (!isMapped)
-                        {
-                            var fallbackInternal = parameters.FirstOrDefault(p =>
-                                Normalize(p.ParameterName ?? "") == normalizedOutputName);
-
-                            if (fallbackInternal != null)
-                            {
-                                if (!keyValuesForEligibility.ContainsKey(fallbackInternal.ParameterId))
-                                {
-                                    keyValuesForEligibility[fallbackInternal.ParameterId] = outputValue!;
-                                    updatedParamIds.Add(fallbackInternal.ParameterId);
-                                }
-                            }
-                        }
-                    }
-                }
-
-                //  Utility to safely find value in keyValues
-                object? FindValue(string target)
-                {
-                    var normalizedTarget = Normalize(target);
-
-                    // 1️⃣ Try to find from main keyValuesForEligibility first
-                    var kv = keyValuesForEligibility.FirstOrDefault(kv =>
-                    {
-                        var paramName = parameters.FirstOrDefault(p => p.ParameterId == kv.Key)?.ParameterName;
-                        return !string.IsNullOrWhiteSpace(paramName) &&
-                               Normalize(paramName).Contains(normalizedTarget);
-                    });
-
-                    if (!Equals(kv, default(KeyValuePair<int, object?>)) && kv.Value != null)
-                        return kv.Value;
-
-                    // If not found, fallback to external API results
-                    foreach (var apiResult in externalApiResults)
-                    {
-                        var flattened = FlattenJson(apiResult.Value);
-
-                        var match = flattened.FirstOrDefault(f =>
-                            Normalize(f.Key).Contains(normalizedTarget));
-
-                        if (!Equals(match, default(KeyValuePair<string, object?>)) && match.Value != null)
-                            return match.Value;
-                    }
-
-                    return null;
-                }
-
-
-                //  Convert to integer safely
-                int? TryConvertToInt(object? value)
-                {
-                    if (value == null) return null;
-                    if (value is int i) return i;
-                    if (value is long l) return (int)l;
-                    if (value is double d) return (int)Math.Round(d);
-                    if (value is decimal dec) return (int)Math.Round(dec);
-                    if (int.TryParse(value.ToString(), out var r)) return r;
-                    if (double.TryParse(value.ToString(), out var dv)) return (int)Math.Round(dv);
-                    return null;
-                }
-
+                //  Scoring
                 var scoreResult = new ScoringResult();
+                var scoreValue = GetBoundParameterValue("score", TenantId, keyValuesForEligibility, KeyValues);
+                if (scoreValue != null && int.TryParse(scoreValue.ToString(), out var parsedScore))
+                    scoreResult.CustomerScore = parsedScore;
 
+                var pdValue = GetBoundParameterValue("probabilityofdefault", TenantId, keyValuesForEligibility, KeyValues);
+                if (pdValue != null && int.TryParse(pdValue.ToString(), out var parsedPd)) scoreResult.ProbabilityOfDefault = parsedPd;
 
-                //  Extract values (supporting different possible key names)
+                //  Eligibility
+                var eligibilityResult = GetAllEligibleProducts(TenantId, keyValuesForEligibility);
 
-                object? scoreValue = null;
-
-                // 1Try from payload parameters
-                var scoreParam = parameters.FirstOrDefault(p =>
-                    p.ParameterName!.Equals("Score", StringComparison.OrdinalIgnoreCase));
-
-                if (scoreParam != null && parameterDictionary.TryGetValue(scoreParam.ParameterId, out var paramScoreVal))
-                {
-                    scoreValue = paramScoreVal;  // take from payload first
-                }
-                else
-                {
-                    // 2Fallback to external API
-                    scoreValue = FindValue("Score");
-                }
-                var pdValue = FindValue("probabilityofdefault") ?? FindValue("pd");
-
-                //  Convert and assign to int properties
-                scoreResult.CustomerScore = TryConvertToInt(scoreValue) ?? 0;
-                scoreResult.ProbabilityOfDefault = TryConvertToInt(pdValue) ?? 0;
-
-                // Replace or add in keyValuesForEligibility
-                //         var parameterss = _uow.ParameterRepository.Query()
-                //.Where(p => new[] { "score", "creditscore", "probabilityofdefault", "pd" }.Contains(p.ParameterName!.ToLower()))
-                //.Select(p => new { p.ParameterId, p.ParameterName })
-                //.ToList();
-
-                //         // Find IDs by name
-                //         var scoreParam = parameterss.FirstOrDefault(p => p.ParameterName!.Equals("score", StringComparison.OrdinalIgnoreCase)
-                //             || p.ParameterName.Equals("creditscore", StringComparison.OrdinalIgnoreCase));
-
-                //         var pdParam = parameterss.FirstOrDefault(p => p.ParameterName!.Equals("probabilityofdefault", StringComparison.OrdinalIgnoreCase)
-                //             || p.ParameterName.Equals("pd", StringComparison.OrdinalIgnoreCase));
-
-                //         // Update values using parameter IDs
-                //         if (scoreParam != null && keyValuesForEligibility.ContainsKey(scoreParam.ParameterId))
-                //             keyValuesForEligibility[scoreParam.ParameterId] = scoreResult.CustomerScore;
-
-                //if (pdParam != null && keyValuesForEligibility.ContainsKey(pdParam.ParameterId))
-                //    keyValuesForEligibility[pdParam.ParameterId] = scoreResult.ProbabilityOfDefault;
-                // Step 8: Perform eligibility evaluation
-                var eligibilityResult = GetAllEligibleProducts(EntityId, keyValuesForEligibility);
-                var nationalIdValue = KeyValues
-                    .FirstOrDefault(x =>
-                          x.Key.Equals("NationalIdNumber", StringComparison.OrdinalIgnoreCase) ||
-                          x.Key.Equals("NationalId", StringComparison.OrdinalIgnoreCase))
-                          .Value?.ToString();
-                var LoanNo = KeyValues.FirstOrDefault(x => x.Key.Equals("LoanNo", StringComparison.OrdinalIgnoreCase)).Value?.ToString();
-
-                // Step 9: Save Evaluation History
-                evaluation.EvaluationTimeStamp = DateTime.Now;
-                evaluation.CreditScore = scoreResult.CustomerScore;
-                evaluation.NationalId = nationalIdValue!;
-                evaluation.LoanNo = LoanNo ?? "";
-                evaluation.EntityId = EntityId;
-                evaluation.ProcessingTime = Math.Round(stopwatch.Elapsed.TotalSeconds, 2);
-                var breRequestWithNames = keyValuesForEligibility.ToDictionary(
-                    kv => parameters.FirstOrDefault(p => p.ParameterId == kv.Key)?.ParameterName ?? kv.Key.ToString(),
-                    kv => kv.Value
-                );
-
-                // Serialize using parameter names
-                evaluation.BreRequest = JsonSerializer.Serialize(breRequestWithNames, new JsonSerializerOptions
-                {
-                    WriteIndented = true
-                }); _uow.EvaluationHistoryRepository.Update(evaluation);
-                var result = TransformToResponse(eligibilityResult!, stopwatch.ElapsedMilliseconds, requestId, evaluation, scoreResult);
-                evaluation.BreResponse = JsonSerializer.Serialize(result);
-                var eligibleCount = result.EligibleProducts?.Count ?? 0;
-                var nonEligibleCount = result.NonEligibleProducts?.Count ?? 0;
-
-                var status = eligibleCount > 0 ? "Approved" : "Rejected";
-                evaluation.Outcome = $"{status}: {eligibleCount} Eligible and {nonEligibleCount} Non Eligible Products";
-                await _uow.CompleteAsync();
-
-                // Transform final response
-                var finalResponse = new BREIntegrationResponses
-                {
-                    RequestId = result.RequestId,
-                    CustomerScore = result.CustomerScore,
-                    ProbabilityOfDefault = result.ProbabilityOfDefault,
-                    ProcessingTimeMs = result.ProcessingTimeMs,
-                    Timestamp = DateTime.Now,
-
-                    EligibleProducts = [.. result.EligibleProducts!.Select(p => new EligibleProducts
-                    {
-                        ProductCode = p.ProductCode,
-                        ProductName = p.ProductName,
-                        MaxFinancingPercentage = p.MaxFinancingPercentage,
-                        ProductCapAmount = p.ProductCapAmount
-
-                    })],
-
-                    NonEligibleProducts = result.NonEligibleProducts ?? [] // same model, keep as is
-                };
-
-                // Return new formatted response
-                return finalResponse;
+                //  Create Final Response
+                return await CreateFinalResponse(evaluation, scoreResult, eligibilityResult!, stopwatch.Elapsed.TotalSeconds, requestId, keyValuesForEligibility, parameters, TenantId);
             }
-            //catch (Exception ex)
-            //{
-            //    throw new BREIntegrationException($"Internal server error - RequestId: {requestId}", ex);
-            //}
             finally
             {
                 stopwatch.Stop();
             }
         }
 
-        private BREIntegrationResponses? ValidateListTypeParameters(Dictionary<string, object> keyValues, int entityId, string requestId)
+        private static BREIntegrationResponses? ValidateMandatoryParameters(Dictionary<string, object> keyValues, string requestId, List<Parameter> allMandatoryParams)
         {
-            var listTypeParameters = (
-                from f in _uow.FactorRepository.Query()
-                join p in _uow.ParameterRepository.Query()
-                    on f.ParameterId equals p.ParameterId
-                join c in _uow.ConditionRepository.Query()
-                    on f.ConditionId equals c.ConditionId
-                where f.EntityId == entityId
-                      && (
-                            c.ConditionValue!.ToLower() == "in list" ||
-                            c.ConditionValue.ToLower() == "not in list"
-                         )
-                select p.ParameterName
-            )
-            .Distinct()
-            .ToList();
+            // Count how many mandatory parameters are present in KeyValues (case-insensitive)
+            var isMandatoryTrue = allMandatoryParams
+                .Count(p => keyValues.Keys.Any(k => string.Equals(k, p.ParameterName, StringComparison.OrdinalIgnoreCase)));
 
-            foreach (var param in listTypeParameters)
+            var isMandatoryPassed = isMandatoryTrue == allMandatoryParams.Count;
+            if (!isMandatoryPassed)
             {
-                // Check if the parameter name from DB already ends with "Name" or "Code"
-                bool paramEndsWithName = param.EndsWith("Name", StringComparison.OrdinalIgnoreCase);
-                bool paramEndsWithCode = param.EndsWith("Code", StringComparison.OrdinalIgnoreCase);
+                // Collect missing parameters
+                var missingParams = allMandatoryParams
+                    .Where(p => !keyValues.ContainsKey(p.ParameterName!))
+                    .ToList();
 
-                string codeKey, nameKey;
-
-                if (paramEndsWithName)
+                return new BREIntegrationResponses
                 {
-                    // Parameter already ends with "Name", so we need its Code counterpart
-                    string baseName = param[..^4]; // Remove "Name"
-                    codeKey = baseName + "Code";
-                    nameKey = param; // Keep original
-                }
-                else if (paramEndsWithCode)
-                {
-                    string baseName = param[..^4];
-                    codeKey = param;
-                    nameKey = baseName + "Name";
-                }
-                else
-                {
+                    RequestId = requestId,
+                    Message = "Please fill in the mandatory fields.",
+                    MandatoryParameters = [.. missingParams.Select(missingParams => missingParams.ParameterName)],
+                };
+            }
+            return null;
+        }
 
-                    codeKey = param + "Code";
-                    nameKey = param + "Name";
-                }
+        private async Task<EvaluationHistory> InitializeEvaluation(int tenantId, string nationalId, string loanNo)
+        {
+            var evaluation = new EvaluationHistory
+            {
+                TenantId = tenantId,
+                EvaluationTimeStamp = DateTime.UtcNow,
+                NationalId = nationalId,
+                LoanNo = loanNo
+            };
 
-                // Now check what exists in the input
-                var hasOriginalParam = keyValues.Keys
-                    .Any(k => k.Equals(param, StringComparison.OrdinalIgnoreCase));
+            // Step: Save initial evaluation to get ID
+            _uow.EvaluationHistoryRepository.Add(evaluation);
+            await _uow.CompleteAsync();
 
-                var hasCode = keyValues.Keys
-                    .Any(k => k.Equals(codeKey, StringComparison.OrdinalIgnoreCase));
+            return evaluation;
+        }
 
-                var hasName = keyValues.Keys
-                    .Any(k => k.Equals(nameKey, StringComparison.OrdinalIgnoreCase));
-                if (!hasOriginalParam && !hasCode && !hasName)
-                {
-                    continue;
-                }
-                // If  parameter (without suffix) is provided, reject it
-                if (hasOriginalParam && !paramEndsWithName && !paramEndsWithCode)
-                {
-                    return new BREIntegrationResponses
-                    {
-                        RequestId = requestId,
-                        Message = $"'{param}' is a list-type parameter. Please provide '{param}Code' and '{param}Name',.",
-                        MandatoryParameters = [codeKey, nameKey]
-                    };
-                }
+        private static Dictionary<int, object> MapParameterNamesToIds(Dictionary<string, object> keyValues, int tenantId, List<Parameter> parameters)
+        {
+            var parameterDictionary = new Dictionary<int, object>();
 
-                // Check if we have the required pair
-                bool hasRequiredPair = false;
+            foreach (var kv in keyValues)
+            {
+                var parameterName = kv.Key?.Trim();
+                var parameterValue = kv.Value;
 
-                if (paramEndsWithName)
-                {
-                    hasRequiredPair = hasCode && hasOriginalParam;
-                }
-                else if (paramEndsWithCode)
-                {
-                    hasRequiredPair = hasOriginalParam && hasName;
-                }
-                else
-                {
-                    hasRequiredPair = hasCode && hasName;
-                }
-
-                if (!hasRequiredPair)
-                {
-                    return new BREIntegrationResponses
-                    {
-                        RequestId = requestId,
-                        Message = $"'{param}' is a list-type parameter. You need to provide both Code and Name values.",
-                        MandatoryParameters = [codeKey, nameKey]
-                    };
-                }
-
-                if (hasCode)
-                {
-                    var codeValue = keyValues.First(k => k.Key.Equals(codeKey, StringComparison.OrdinalIgnoreCase))
-                        .Value?.ToString();
-                    if (string.IsNullOrWhiteSpace(codeValue))
-                    {
-                        return new BREIntegrationResponses
-                        {
-                            RequestId = requestId,
-                            Message = $"'{codeKey}' cannot be empty.",
-                            MandatoryParameters = [codeKey, nameKey]
-                        };
-                    }
-                }
-
-                if (hasName)
-                {
-                    var nameValue = keyValues.First(k => k.Key.Equals(nameKey, StringComparison.OrdinalIgnoreCase))
-                        .Value?.ToString();
-                    if (string.IsNullOrWhiteSpace(nameValue))
-                    {
-                        return new BREIntegrationResponses
-                        {
-                            RequestId = requestId,
-                            Message = $"'{nameKey}' cannot be empty.",
-                            MandatoryParameters = [codeKey, nameKey]
-                        };
-                    }
-                }
-                var factor = _uow.FactorRepository.Query()
-                    .FirstOrDefault(f => f.EntityId == entityId && f.ParameterId ==
-                        _uow.ParameterRepository.Query().First(p => p.ParameterName == param).ParameterId);
-
-                var listName = factor?.Value1?.Trim();
-
-                if (string.IsNullOrEmpty(listName))
+                if (string.IsNullOrWhiteSpace(parameterName))
                     continue;
 
-                var list = _uow.ManagedListRepository.Query()
-                    .FirstOrDefault(l => l.ListName == listName);
+                var normalizedInputName = new string([.. parameterName.Where(c => !char.IsWhiteSpace(c))]).ToLower();
 
-                if (list == null)
-                    continue;
+                var parameter = parameters.FirstOrDefault(p =>
+                    p.TenantId == tenantId &&
+                    !string.IsNullOrWhiteSpace(p.ParameterName) &&
+                    new string([.. p.ParameterName.Where(c => !char.IsWhiteSpace(c))]).Equals(normalizedInputName
+                    , StringComparison.CurrentCultureIgnoreCase)
+                );
 
-                var listId = list.ListId;
-
-                if (hasCode)
+                if (parameter != null)
                 {
-                    var codeValue = keyValues.First(k => k.Key.Equals(codeKey, StringComparison.OrdinalIgnoreCase))
-                        .Value?.ToString();
+                    parameterDictionary[parameter.ParameterId] = parameterValue;
+                }
+            }
+            return parameterDictionary;
+        }
 
-                    var nameValue = keyValues.First(k => k.Key.Equals(nameKey, StringComparison.OrdinalIgnoreCase))
-                        .Value?.ToString();
+        private async Task<Dictionary<int, object>> CallExternalApis(Dictionary<int, object> parameterDictionary, EvaluationHistory evaluation, List<ApiParameter> apiParameters, List<ApiParameterMap> apiMappings, List<Parameter> parameters, int TenantId)
+        {
+            var externalApiResults = await CallAllExternalApisDynamic(parameterDictionary, evaluation, TenantId);
 
-                    if (!string.IsNullOrWhiteSpace(codeValue))
+            // Merge internal + external parameters into final key-value set
+            var keyValuesForEligibility = new Dictionary<int, object>(parameterDictionary);
+
+            string Normalize(string name)
+            {
+                if (string.IsNullOrWhiteSpace(name)) return string.Empty;
+                return MyRegex2().Replace(name.Trim(), "").ToLowerInvariant();
+            }
+
+            var skipWords = new[] { "message", "error", "success" };
+
+            bool ShouldSkip(string name)
+            {
+                var norm = Normalize(name);
+                return skipWords.Any(sw => norm.Contains(sw));
+            }
+
+            foreach (var apiResult in externalApiResults)
+            {
+                var flattened = FlattenJson(apiResult.Value);
+
+                foreach (var kv in flattened)
+                {
+                    var outputNameRaw = kv.Key?.Trim();
+                    var outputValue = kv.Value;
+
+                    if (string.IsNullOrWhiteSpace(outputNameRaw))
+                        continue;
+
+                    if (ShouldSkip(outputNameRaw))
+                        continue;
+
+                    var normalizedOutputName = Normalize(outputNameRaw);
+
+                    //  Try to find API parameter (Output direction)
+                    var apiOutputParam = apiParameters.FirstOrDefault(ap =>
+                        ap.ParameterDirection.Equals("Output", StringComparison.OrdinalIgnoreCase) &&
+                        Normalize(ap.ParameterName ?? "") == normalizedOutputName);
+
+                    bool isMapped = false;
+
+                    if (apiOutputParam != null)
                     {
-                        // Check if code exists in the list with a different name
-                        var duplicateCodeDifferentName = _uow.ListItemRepository.Query()
-                            .Any(li => li.ListId == listId &&
-                                       li.Code.ToLower() == codeValue!.ToLower() &&
-                                       (li.ItemName ?? "").ToLower() != (nameValue ?? "").ToLower());
-
-                        if (duplicateCodeDifferentName)
+                        //Try to find mapping for this API Output parameter
+                        var apiMap = apiMappings.FirstOrDefault(m => m.ApiParameterId == apiOutputParam.ApiParamterId);
+                        if (apiMap != null)
                         {
-                            return new BREIntegrationResponses
+                            var mappedInternalParam = parameters.FirstOrDefault(p => p.ParameterId == apiMap.ParameterId);
+                            if (mappedInternalParam != null)
                             {
-                                RequestId = requestId,
-                                Message = $"Duplicate code '{codeValue}' already exists in list '{listName}' with a different Item name.",
-                                MandatoryParameters = [codeKey, nameKey]
-                            };
+                                // Only add if not already present from internal parameters
+                                if (!keyValuesForEligibility.ContainsKey(mappedInternalParam.ParameterId))
+                                {
+                                    keyValuesForEligibility[mappedInternalParam.ParameterId] = outputValue!;
+                                }
+                                isMapped = true;
+                            }
+                        }
+
+                        // If no mapping, try direct match
+                        if (!isMapped)
+                        {
+                            var directInternal = parameters.FirstOrDefault(p =>
+                                Normalize(p.ParameterName ?? "") == Normalize(apiOutputParam.ParameterName ?? ""));
+
+                            if (directInternal != null)
+                            {
+                                // Only add if not already present from internal parameters
+                                if (!keyValuesForEligibility.ContainsKey(directInternal.ParameterId))
+                                {
+                                    keyValuesForEligibility[directInternal.ParameterId] = outputValue!;
+                                }
+                                isMapped = true;
+                            }
+                        }
+                    }
+
+                    // Fallback to direct internal parameter name match
+                    else
+                    {
+                        var fallbackInternal = parameters.FirstOrDefault(p =>
+                            Normalize(p.ParameterName ?? "") == normalizedOutputName);
+
+                        if (fallbackInternal != null)
+                        {
+                            if (!keyValuesForEligibility.ContainsKey(fallbackInternal.ParameterId))
+                            {
+                                keyValuesForEligibility[fallbackInternal.ParameterId] = outputValue!;
+                            }
                         }
                     }
                 }
             }
-
-            return null;
+            return keyValuesForEligibility;
         }
+        private static readonly JsonSerializerOptions _jsonOptions =
+            new()
+            {
+                WriteIndented = true
+            };
+        private static readonly string[] sourceArray =
+                [
+                   "No Rule Match",
+                   "Could not find eligible amount criteria.",
+                   "Customer's score does not satisfy eligibility requirements."
+                ];
+
+        private async Task<BREIntegrationResponses> CreateFinalResponse(EvaluationHistory evaluation, ScoringResult scoreResult, EligibleAmountResults eligibilityResult, double processingTimeSeconds, string requestId, Dictionary<int, object> keyValuesForEligibility, List<Parameter> parameters, int tenantId)
+        {
+            //  Save Evaluation History
+            evaluation.EvaluationTimeStamp = DateTime.UtcNow;
+            evaluation.CreditScore = scoreResult.CustomerScore;
+
+            evaluation.TenantId = tenantId;
+            evaluation.ProcessingTime = Math.Round(processingTimeSeconds, 2);
+            var breRequestWithNames = keyValuesForEligibility.ToDictionary(
+                kv => parameters.FirstOrDefault(p => p.ParameterId == kv.Key)?.ParameterName ?? kv.Key.ToString(),
+                kv => kv.Value
+            );
+
+            // Serialize using parameter names
+            evaluation.BreRequest =
+                 JsonSerializer.Serialize(breRequestWithNames, _jsonOptions);
+
+            _uow.EvaluationHistoryRepository.Update(evaluation);
+
+            var result = TransformToResponse(eligibilityResult!, (long)(processingTimeSeconds * 1000), requestId, evaluation, scoreResult);
+            evaluation.BreResponse = JsonSerializer.Serialize(result);
+            var eligibleCount = result.EligibleProducts?.Count ?? 0;
+            var nonEligibleCount = result.NonEligibleProducts?.Count ?? 0;
+
+            var status = eligibleCount > 0 ? "Approved" : "Rejected";
+            evaluation.Outcome = $"{status}: {eligibleCount} Eligible and {nonEligibleCount} Non Eligible Products";
+            await _uow.CompleteAsync();
+
+            // Transform final response
+            var finalResponse = new BREIntegrationResponses
+            {
+                RequestId = result.RequestId,
+                CustomerScore = result.CustomerScore,
+                ProbabilityOfDefault = result.ProbabilityOfDefault,
+                ProcessingTimeMs = result.ProcessingTimeMs,
+                Timestamp = DateTime.UtcNow,
+
+                EligibleProducts = [.. result.EligibleProducts!.Select(p => new EligibleProducts
+                {
+                    ProductCode = p.ProductCode,
+                    ProductName = p.ProductName,
+                    MaxFinancingPercentage = p.MaxFinancingPercentage,
+                    ProductCapAmount = p.ProductCapAmount,
+            EligibleAmount = p.EligibleAmount
+
+                })],
+
+                NonEligibleProducts = result.NonEligibleProducts ?? []
+            };
+
+            return finalResponse;
+        }
+
+        //private BREIntegrationResponses? ValidateListTypeParameters(Dictionary<string, object> keyValues, int tenantId, string requestId)
+        //{
+        //    var listTypeParameters = (
+        //        from f in _uow.FactorRepository.Query()
+        //        join p in _uow.ParameterRepository.Query()
+        //            on f.ParameterId equals p.ParameterId
+        //        join c in _uow.ConditionRepository.Query()
+        //            on f.ConditionId equals c.ConditionId
+        //        where f.TenantId == tenantId
+        //              && (
+        //                    c.ConditionValue!.ToLower() == "in list" ||
+        //                    c.ConditionValue.ToLower() == "not in list"
+        //                 )
+        //        select p.ParameterName
+        //    )
+        //    .Distinct()
+        //    .ToList();
+
+        //    foreach (var param in listTypeParameters)
+        //    {
+        //        // Check if the parameter name from DB already ends with "Name" or "Code"
+        //        bool paramEndsWithName = param.EndsWith("Name", StringComparison.OrdinalIgnoreCase);
+        //        bool paramEndsWithCode = param.EndsWith("Code", StringComparison.OrdinalIgnoreCase);
+
+        //        string codeKey, nameKey;
+
+        //        if (paramEndsWithName)
+        //        {
+        //            // Parameter already ends with "Name", so we need its Code counterpart
+        //            string baseName = param[..^4]; // Remove "Name"
+        //            codeKey = baseName + "Code";
+        //            nameKey = param; // Keep original
+        //        }
+        //        else if (paramEndsWithCode)
+        //        {
+        //            string baseName = param[..^4];
+        //            codeKey = param;
+        //            nameKey = baseName + "Name";
+        //        }
+        //        else
+        //        {
+
+        //            codeKey = param + "Code";
+        //            nameKey = param + "Name";
+        //        }
+
+        //        // Now check what exists in the input
+        //        var hasOriginalParam = keyValues.Keys
+        //            .Any(k => k.Equals(param, StringComparison.OrdinalIgnoreCase));
+
+        //        var hasCode = keyValues.Keys
+        //            .Any(k => k.Equals(codeKey, StringComparison.OrdinalIgnoreCase));
+
+        //        var hasName = keyValues.Keys
+        //            .Any(k => k.Equals(nameKey, StringComparison.OrdinalIgnoreCase));
+        //        if (!hasOriginalParam && !hasCode && !hasName)
+        //        {
+        //            continue;
+        //        }
+        //        // If  parameter (without suffix) is provided, reject it
+        //        if (hasOriginalParam && !paramEndsWithName && !paramEndsWithCode)
+        //        {
+        //            return new BREIntegrationResponses
+        //            {
+        //                RequestId = requestId,
+        //                Message = $"'{param}' is a list-type parameter. Please provide '{param}Code' and '{param}Name',.",
+        //                MandatoryParameters = [codeKey, nameKey]
+        //            };
+        //        }
+
+        //        // Check if we have the required pair
+        //        bool hasRequiredPair = false;
+
+        //        if (paramEndsWithName)
+        //        {
+        //            hasRequiredPair = hasCode && hasOriginalParam;
+        //        }
+        //        else if (paramEndsWithCode)
+        //        {
+        //            hasRequiredPair = hasOriginalParam && hasName;
+        //        }
+        //        else
+        //        {
+        //            hasRequiredPair = hasCode && hasName;
+        //        }
+
+        //        if (!hasRequiredPair)
+        //        {
+        //            return new BREIntegrationResponses
+        //            {
+        //                RequestId = requestId,
+        //                Message = $"'{param}' is a list-type parameter. You need to provide both Code and Name values.",
+        //                MandatoryParameters = [codeKey, nameKey]
+        //            };
+        //        }
+
+        //        if (hasCode)
+        //        {
+        //            var codeValue = keyValues.First(k => k.Key.Equals(codeKey, StringComparison.OrdinalIgnoreCase))
+        //                .Value?.ToString();
+        //            if (string.IsNullOrWhiteSpace(codeValue))
+        //            {
+        //                return new BREIntegrationResponses
+        //                {
+        //                    RequestId = requestId,
+        //                    Message = $"'{codeKey}' cannot be empty.",
+        //                    MandatoryParameters = [codeKey, nameKey]
+        //                };
+        //            }
+        //        }
+
+        //        if (hasName)
+        //        {
+        //            var nameValue = keyValues.First(k => k.Key.Equals(nameKey, StringComparison.OrdinalIgnoreCase))
+        //                .Value?.ToString();
+        //            if (string.IsNullOrWhiteSpace(nameValue))
+        //            {
+        //                return new BREIntegrationResponses
+        //                {
+        //                    RequestId = requestId,
+        //                    Message = $"'{nameKey}' cannot be empty.",
+        //                    MandatoryParameters = [codeKey, nameKey]
+        //                };
+        //            }
+        //        }
+        //        var factor = _uow.FactorRepository.Query()
+        //            .FirstOrDefault(f => f.TenantId == tenantId && f.ParameterId ==
+        //                _uow.ParameterRepository.Query().First(p => p.ParameterName == param).ParameterId);
+
+        //        var listName = factor?.Value1?.Trim();
+
+        //        if (string.IsNullOrEmpty(listName))
+        //            continue;
+
+        //        var list = _uow.ManagedListRepository.Query()
+        //            .FirstOrDefault(l => l.ListName == listName);
+
+        //        if (list == null)
+        //            continue;
+
+        //        var listId = list.ListId;
+
+        //        if (hasCode)
+        //        {
+        //            var codeValue = keyValues.First(k => k.Key.Equals(codeKey, StringComparison.OrdinalIgnoreCase))
+        //                .Value?.ToString();
+
+        //            var nameValue = keyValues.First(k => k.Key.Equals(nameKey, StringComparison.OrdinalIgnoreCase))
+        //                .Value?.ToString();
+
+        //            if (!string.IsNullOrWhiteSpace(codeValue))
+        //            {
+        //                // Check if code exists in the list with a different name
+        //                var duplicateCodeDifferentName = _uow.ListItemRepository.Query()
+        //                    .Any(li => li.ListId == listId &&
+        //                               li.Code.ToLower() == codeValue!.ToLower() &&
+        //                               (li.ItemName ?? "").ToLower() != (nameValue ?? "").ToLower());
+
+        //                if (duplicateCodeDifferentName)
+        //                {
+        //                    return new BREIntegrationResponses
+        //                    {
+        //                        RequestId = requestId,
+        //                        Message = $"Duplicate code '{codeValue}' already exists in list '{listName}' with a different Item name.",
+        //                        MandatoryParameters = [codeKey, nameKey]
+        //                    };
+        //                }
+        //            }
+        //        }
+        //    }
+
+        //    return null;
+        //}
 
 
         private static Dictionary<string, object?> FlattenJson(object? obj, string prefix = "")
         {
             var result = new Dictionary<string, object?>();
-            if (obj == null) return result;
+            FlattenJsonHelper(obj, prefix, result);
+            return result;
+        }
+
+        private static void FlattenJsonHelper(object? obj, string prefix, Dictionary<string, object?> result)
+        {
+            if (obj == null) return;
 
             if (obj is JsonElement jsonElement)
             {
@@ -2684,12 +2569,8 @@ namespace EligibilityPlatform.Application.Services
                     case JsonValueKind.Object:
                         foreach (var property in jsonElement.EnumerateObject())
                         {
-                            // keep prefix chain
-                            var nested = FlattenJson(property.Value,
-                                string.IsNullOrEmpty(prefix) ? property.Name : $"{property.Name}");
-
-                            foreach (var kv in nested)
-                                result[kv.Key] = kv.Value;
+                            FlattenJsonHelper(property.Value,
+                                string.IsNullOrEmpty(prefix) ? property.Name : $"{prefix}.{property.Name}", result);
                         }
                         break;
 
@@ -2697,15 +2578,13 @@ namespace EligibilityPlatform.Application.Services
                         int index = 0;
                         foreach (var element in jsonElement.EnumerateArray())
                         {
-                            var nested = FlattenJson(element, $"{index}");
-                            foreach (var kv in nested)
-                                result[kv.Key] = kv.Value;
+                            FlattenJsonHelper(element, $"{prefix}.{index}", result);
                             index++;
                         }
                         break;
 
                     default:
-                        result[prefix.Trim('_')] = jsonElement.ToString();
+                        result[prefix.Trim('.')] = jsonElement.ToString();
                         break;
                 }
             }
@@ -2713,121 +2592,113 @@ namespace EligibilityPlatform.Application.Services
             {
                 foreach (var kv in dict)
                 {
-                    var nested = FlattenJson(kv.Value,
-                        string.IsNullOrEmpty(prefix) ? kv.Key : $"{kv.Key}");
-
-                    foreach (var nestedKv in nested)
-                        result[nestedKv.Key] = nestedKv.Value;
+                    FlattenJsonHelper(kv.Value,
+                        string.IsNullOrEmpty(prefix) ? kv.Key : $"{prefix}.{kv.Key}", result);
                 }
             }
             else
             {
-                result[prefix.Trim('_')] = obj;
+                result[prefix.Trim('.')] = obj;
             }
-
-            return result;
         }
 
-
-
-        private static int? TryParseNullableInt(string? input)
-        {
-            return int.TryParse(input, out var result) ? result : (int?)null;
-        }
-        private static DateTime? TryParseNullableDateTime(string? input)
-        {
-            return DateTime.TryParse(input, out var result) ? result : (DateTime?)null;
-        }
-
-        private static decimal? TryParseNullableDecimal(string? input)
-        {
-            return decimal.TryParse(input, out var result) ? result : (decimal?)null;
-        }
-        public async Task<Dictionary<string, Dictionary<string, object>>> CallAllExternalApisDynamic(Dictionary<int, object> inputKeyValues, EvaluationHistory Evalution)
+        public async Task<Dictionary<string, Dictionary<string, object>>> CallAllExternalApisDynamic(Dictionary<int, object> inputKeyValues, EvaluationHistory Evalution, int TenantId)
         {
             var results = new Dictionary<string, Dictionary<string, object>>();
 
-            // Step 1: Get all active APIs from NodeApi + Api tables
-            var activeApis = (from api in _uow.NodeApiRepository.GetAll()
-                              join node in _uow.NodeModelRepository.GetAll() on api.NodeId equals node.NodeId
-                              where api.IsActive
+            // Fetch active APIs with node information
+            var apis = _uow.NodeApiRepository.GetAll().Where(api => api.IsActive).ToList();
+            var nodes = _uow.NodeModelRepository.GetAll().ToList();
+
+            var activeApis = (from api in apis
+                              join node in nodes on api.NodeId equals node.NodeId
                               orderby api.ExecutionOrder
+                              where api.TenantId == TenantId && node.TenantId == TenantId
                               select new
                               {
                                   api.Apiid,
                                   api.Apiname,
                                   api.HttpMethodType,
                                   FullUrl = node.NodeUrl + "/" + api.Apiname,
-                                  requestBody = api.RequestBody,
-                                  requestParameters = api.RequestParameters,
-                                  Headers = api.Header
+                                  Headers = api.Header,
+                                  api.ExecutionOrder
                               }).ToList();
 
-            foreach (var api in activeApis)
+            if (activeApis.Count == 0)
+                return results;
+
+            // Pre-fetch all data needed for parameter resolution
+            var apiIds = activeApis.Select(a => a.Apiid).ToList();
+            var allApiParameters = _uow.ApiParametersRepository.GetAll()
+                .Where(p => apiIds.Contains(p.ApiId))
+                .ToList();
+
+            var allMappings = _uow.ApiParameterMapsRepository.Query()
+                 .Where(m => apiIds.Contains(m.ApiId) && m.TenantId == TenantId)
+                 .ToList();
+
+            var allInternalParams = _uow.ParameterRepository.Query().Where(t => t.TenantId == TenantId).ToList();
+
+            // Build lookup dictionaries for O(1) access
+            var mappingsByApiParamId = allMappings.ToDictionary(m => m.ApiParameterId, m => m);
+            var normalizedInternalParams = allInternalParams
+                .ToDictionary(p => Normalize(p.ParameterName), p => p);
+
+            //  Group APIs by execution order and process in parallel within each group
+            var apiGroups = activeApis.GroupBy(a => a.ExecutionOrder).OrderBy(g => g.Key);
+
+            foreach (var group in apiGroups)
             {
-                try
+                // Process each API sequentially
+                foreach (var api in group)
                 {
-                    // Step 2: Get API parameters & mappings
-                    var parameters = _uow.ApiParametersRepository.GetAll().Where(p => p.ApiId == api.Apiid).ToList();
-                    var mappings = _uow.ApiParameterMapsRepository.GetAll()
-                        .Where(m => parameters.Select(p => p.ApiParamterId).Contains(m.ApiParameterId))
-                        .ToList();
-
-                    var requestBody = new Dictionary<string, object>();
-
-                    // Step 3: Build API payload dynamically
-                    foreach (var param in parameters.Where(p =>
-         p.ParameterDirection.Equals("Input", StringComparison.OrdinalIgnoreCase)))
+                    try
                     {
-                        object? value = null;
+                        var parameters = allApiParameters.Where(p => p.ApiId == api.Apiid).ToList();
+                        var requestBody = new Dictionary<string, object>();
 
-                        var map = mappings.FirstOrDefault(m => m.ApiParameterId == param.ApiParamterId);
-
-                        if (map != null && inputKeyValues.TryGetValue(map.ParameterId, out var mappedVal))
+                        // Build payload dynamically
+                        foreach (var param in parameters.Where(p => p.ParameterDirection.Equals("Input", StringComparison.OrdinalIgnoreCase)))
                         {
-                            value = mappedVal;
+                            object? value = null;
+
+                            if (mappingsByApiParamId.TryGetValue(param.ApiParamterId, out var mapping) &&
+                                inputKeyValues.TryGetValue(mapping.ParameterId, out var mappedValue))
+                            {
+                                value = mappedValue;
+                            }
+                            else if (normalizedInternalParams.TryGetValue(Normalize(param.ParameterName), out var matchedInternal) &&
+                                     inputKeyValues.TryGetValue(matchedInternal.ParameterId, out var internalValue))
+                            {
+                                value = internalValue;
+                            }
+                            else if (inputKeyValues.TryGetValue(param.ApiParamterId, out var directValue))
+                            {
+                                value = directValue;
+                            }
+
+                            if (value is string strVal && string.IsNullOrWhiteSpace(strVal))
+                                continue;
+
+                            requestBody[param.ParameterName] = value ?? string.Empty;
                         }
-                        else
-                        {
-                            var allInternalParams = _uow.ParameterRepository.GetAll().ToList();
 
-                            var normalizedParamName = Normalize(param.ParameterName);
-                            var matchedInternal = allInternalParams.FirstOrDefault(p =>
-                                Normalize(p.ParameterName) == normalizedParamName);
+                        // Call API sequentially
+                        var response = await CallExternalApiAsync(
+                            api.FullUrl,
+                            api.HttpMethodType,
+                            requestBody,
+                            api.Apiid,
+                            Evalution,
+                            api.Headers);
 
-                            if (matchedInternal != null && inputKeyValues.TryGetValue(matchedInternal.ParameterId, out var internalVal))
-                            {
-                                value = internalVal;
-                            }
-                            else if (inputKeyValues.TryGetValue(param.ApiParamterId, out var directVal))
-                            {
-                                value = directVal; // fallback direct
-                            }
-                            else
-                            {
-                                value = param.DefaultValue; // fallback default
-                            }
-                        }
-
-                        if (value is string strVal && string.IsNullOrWhiteSpace(strVal))
-                            continue;
-
-                        requestBody[param.ParameterName] = value ?? string.Empty;
+                        var outputData = JsonSerializer.Deserialize<Dictionary<string, object>>(response) ?? [];
+                        results[api.Apiname] = outputData;
                     }
-
-                    //if (api.FullUrl.Contains("breintegration"))
-                    //    continue;
-
-                    //  Call API dynamically
-                    var response = await CallExternalApiAsync(api.FullUrl, api.HttpMethodType, requestBody, api.Apiid, Evalution, api.Headers);
-
-                    //  Deserialize response JSON
-                    var outputData = JsonSerializer.Deserialize<Dictionary<string, object>>(response) ?? [];
-                    results[api.Apiname] = outputData;
-                }
-                catch (Exception ex)
-                {
-                    results[api.Apiname] = new Dictionary<string, object> { { "Error", ex.Message } };
+                    catch (Exception ex)
+                    {
+                        results[api.Apiname] = new Dictionary<string, object> { { "Error", ex.Message } };
+                    }
                 }
             }
 
@@ -2843,124 +2714,72 @@ namespace EligibilityPlatform.Application.Services
         }
         public async Task<string> CallExternalApiAsync(string url, string httpMethod, object? payload, int nodeApiId, EvaluationHistory? evaluation = null, string? headersJson = null)
         {
-            using var client = new HttpClient();
-            HttpResponseMessage response;
-
-            if (!string.IsNullOrWhiteSpace(headersJson))
+            try
             {
-                var headers = JsonSerializer.Deserialize<Dictionary<string, string>>(headersJson);
+                using var client = _httpClientFactory.CreateClient();
+                using var requestMessage = new HttpRequestMessage(new HttpMethod(httpMethod), url);
 
-                if (headers != null)
+                //  Add Headers
+                if (!string.IsNullOrWhiteSpace(headersJson))
                 {
-                    foreach (var header in headers)
+                    var headers = JsonSerializer.Deserialize<Dictionary<string, string>>(headersJson);
+                    if (headers != null)
                     {
-                        var key = header.Key?.Trim() ?? "";
-                        var value = header.Value?.Trim() ?? "";
-
-                        if (string.IsNullOrEmpty(key) || string.IsNullOrEmpty(value))
-                            continue;
-
-                        if (key.Equals("x-api-key", StringComparison.OrdinalIgnoreCase))
+                        foreach (var kv in headers)
                         {
-                            if (!client.DefaultRequestHeaders.Contains("x-api-key"))
-                                client.DefaultRequestHeaders.Add("x-api-key", value);
-                        }
-                        else
-                        {
-                            if (!client.DefaultRequestHeaders.Contains(key))
-                                client.DefaultRequestHeaders.Add(key, value);
+                            if (string.IsNullOrWhiteSpace(kv.Key) || string.IsNullOrWhiteSpace(kv.Value)) continue;
+
+                            // Try adding to request headers, if fails (e.g. Content-Type), ignore as it will be set by content
+                            requestMessage.Headers.TryAddWithoutValidation(kv.Key, kv.Value);
                         }
                     }
                 }
-            }
 
-            string responseBody = "{}";
+                string requestJson = "{}";
 
-            try
-            {
-                Dictionary<string, object>? rawPayload = null;
-
+                //  Add Payload / Query String
                 if (payload != null)
                 {
-                    if (payload is JsonElement jsonElement)
-                        rawPayload = JsonSerializer.Deserialize<Dictionary<string, object>>(jsonElement.GetRawText());
-                    else if (payload is Dictionary<string, object> dict)
-                        rawPayload = dict;
-                    else
-                        rawPayload = JsonSerializer.Deserialize<Dictionary<string, object>>(JsonSerializer.Serialize(payload));
-                }
+                    // Normalize payload keys (trim and case-insensitive)
+                    // We simply serialize it to a dictionary with clean keys to match previous behavior logic but simplified
+                    var rawPayload = JsonSerializer.Deserialize<Dictionary<string, object>>(JsonSerializer.Serialize(payload)) ?? [];
+                    var normalizedPayload = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
 
-                var normalizedPayload = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
-                if (rawPayload != null)
-                {
                     foreach (var kv in rawPayload)
                     {
                         var key = kv.Key?.Trim().Replace(" ", string.Empty) ?? string.Empty;
-                        normalizedPayload[key] = kv.Value;
+                        if (!string.IsNullOrEmpty(key))
+                            normalizedPayload[key] = kv.Value;
+                    }
+
+                    requestJson = normalizedPayload.Count > 0 ? JsonSerializer.Serialize(normalizedPayload) : "{}";
+
+                    if (httpMethod.Equals("GET", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (normalizedPayload.Count > 0)
+                        {
+                            var query = string.Join("&", normalizedPayload.Select(kv =>
+                                $"{Uri.EscapeDataString(kv.Key)}={Uri.EscapeDataString(kv.Value?.ToString() ?? string.Empty)}"));
+                            requestMessage.RequestUri = new Uri(url.Contains('?') ? $"{url}&{query}" : $"{url}?{query}");
+                        }
+                    }
+                    else
+                    {
+                        // POST, PUT, DELETE, etc.
+                        requestMessage.Content = new StringContent(requestJson, Encoding.UTF8, "application/json");
                     }
                 }
 
-                string requestJson = JsonSerializer.Serialize(normalizedPayload);
+                //  Send Request
+                using var response = await client.SendAsync(requestMessage);
+                var responseBody = await response.Content.ReadAsStringAsync();
 
-                // Store request in EvaluationHistory
-                //if (evaluation != null)
-                //{
-                //    if (url.Contains("simah", StringComparison.OrdinalIgnoreCase))
-                //        evaluation.SIMAHApiRequest = requestJson;
-                //    else if (url.Contains("mozn", StringComparison.OrdinalIgnoreCase))
-                //        evaluation.MoznApiRequest = requestJson;
-                //    else if (url.Contains("flip", StringComparison.OrdinalIgnoreCase))
-                //        evaluation.FlipApiRequest = requestJson;
-                //    else if (url.Contains("Yaqeen", StringComparison.OrdinalIgnoreCase))
-                //        evaluation.YaqeenApiRequest = requestJson;
-                //    else if (url.Contains("Future", StringComparison.OrdinalIgnoreCase))
-                //        evaluation.FutureWorksApiRequest = requestJson;
-                //}
-
-                if (httpMethod.Equals("GET", StringComparison.OrdinalIgnoreCase))
-                {
-                    if (normalizedPayload.Count > 0)
-                    {
-                        var query = string.Join("&", normalizedPayload.Select(kv =>
-                            $"{Uri.EscapeDataString(kv.Key)}={Uri.EscapeDataString(kv.Value?.ToString() ?? string.Empty)}"));
-                        url = url.Contains('?') ? $"{url}&{query}" : $"{url}?{query}";
-                    }
-                    response = await client.GetAsync(url);
-                }
-                else
-                {
-                    var json = (normalizedPayload.Count > 0) ? JsonSerializer.Serialize(normalizedPayload) : "{}";
-                    var content = new StringContent(json, Encoding.UTF8, "application/json");
-
-                    response = httpMethod.ToUpper() switch
-                    {
-                        "POST" => await client.PostAsync(url, content),
-                        "PUT" => await client.PutAsync(url, content),
-                        "DELETE" => await client.SendAsync(new HttpRequestMessage(HttpMethod.Delete, url) { Content = content }),
-                        _ => await client.PostAsync(url, content)
-                    };
-                }
-
-                responseBody = await response.Content.ReadAsStringAsync();
                 if (string.IsNullOrWhiteSpace(responseBody))
                 {
                     responseBody = $"No response returned. Status: {(int)response.StatusCode} {response.ReasonPhrase}";
                 }
-                //// Store response in EvaluationHistory
-                //if (evaluation != null)
-                //{
-                //    if (url.Contains("simah", StringComparison.OrdinalIgnoreCase))
-                //        evaluation.SIMAHApiResponse = responseBody;
-                //    else if (url.Contains("mozn", StringComparison.OrdinalIgnoreCase))
-                //        evaluation.MoznApiResponse = responseBody;
-                //    else if (url.Contains("flip", StringComparison.OrdinalIgnoreCase))
-                //        evaluation.FlipApiResponse = responseBody;
-                //    else if (url.Contains("Yaqeen", StringComparison.OrdinalIgnoreCase))
-                //        evaluation.YaqeenApiResponse = responseBody;
-                //    else if (url.Contains("future", StringComparison.OrdinalIgnoreCase))
-                //        evaluation.FutureWorksApiResponse = responseBody;
-                //}
 
+                //  Log Transaction
                 if (_uow.IntegrationApiEvaluationRepository != null && evaluation != null)
                 {
                     var log = new IntegrationApiEvaluation
@@ -2968,13 +2787,14 @@ namespace EligibilityPlatform.Application.Services
                         NodeApiId = nodeApiId,
                         ApiResponse = responseBody,
                         ApiRequest = requestJson,
-                        EvaluationHistoryId = evaluation.EvaluationHistoryId, // link to main evaluation
+                        EvaluationHistoryId = evaluation.EvaluationHistoryId,
                         EvaluationTimeStamp = DateTime.Now
                     };
                     _uow.IntegrationApiEvaluationRepository.Add(log);
                     await _uow.CompleteAsync();
                 }
 
+                //  Return Result
                 if (!response.IsSuccessStatusCode)
                 {
                     return JsonSerializer.Serialize(new
@@ -3005,17 +2825,21 @@ namespace EligibilityPlatform.Application.Services
 
         public async Task<string> CallExternalApiWithMappingAsync(DynamicApiRequest request)
         {
-            // Step 1: Get API configuration
-            var apiInfo = (from api in _uow.NodeApiRepository.GetAll()
-                           join node in _uow.NodeModelRepository.GetAll() on api.NodeId equals node.NodeId
-                           where (node.NodeUrl + "/" + api.Apiname) == request.Url
+            //Fetch active APIs with node information
+            var apis = _uow.NodeApiRepository.GetAll().Where(api => api.IsActive).ToList();
+            var nodes = _uow.NodeModelRepository.GetAll().ToList();
+            //  Get API configuration
+            var apiInfo = (from api in apis
+                           join node in nodes on api.NodeId equals node.NodeId
+                           orderby api.ExecutionOrder
                            select new
                            {
                                api.Apiid,
                                api.Apiname,
                                api.HttpMethodType,
                                FullUrl = node.NodeUrl + "/" + api.Apiname,
-                               Headers = api.Header
+                               Headers = api.Header,
+                               api.ExecutionOrder
                            }).FirstOrDefault();
 
             Dictionary<string, object> mappedPayload;
@@ -3024,9 +2848,8 @@ namespace EligibilityPlatform.Application.Services
 
             if (apiInfo != null)
             {
-                // --- Configuration exists: use mapping logic ---
 
-                // Step 2: Load parameter definitions and mappings
+                //  Load parameter definitions and mappings
                 var parameters = _uow.ApiParametersRepository.GetAll()
                     .Where(p => p.ApiId == apiInfo.Apiid)
                     .ToList();
@@ -3037,7 +2860,7 @@ namespace EligibilityPlatform.Application.Services
 
                 var internalParams = _uow.ParameterRepository.GetAll().ToList();
 
-                // Step 3: Build payload using mapping rules
+                //  Build payload using mapping rules
                 mappedPayload = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
 
                 foreach (var param in parameters.Where(p => p.ParameterDirection.Equals("Input", StringComparison.OrdinalIgnoreCase)))
@@ -3090,17 +2913,15 @@ namespace EligibilityPlatform.Application.Services
             }
             else
             {
-                mappedPayload = request.Payload ?? [];
-                headersJson = request.Headers != null ? JsonSerializer.Serialize(request.Headers) : null!;
-                httpMethod = request.HttpMethod ?? "POST"; // default POST if not specified
+                throw new Exception("API not found.");
             }
 
-            // Step 4: Call API
+            //  Call API
             var result = await CallExternalApiAsync(
                 request.Url,
                 httpMethod,
                 mappedPayload,
-                apiInfo!.Apiid,
+                apiInfo?.Apiid ?? 0,
                 null,
                 headersJson
             );
@@ -3138,14 +2959,12 @@ namespace EligibilityPlatform.Application.Services
                 }
             }
 
-            // 1️⃣ Direct match
             if (payload.TryGetValue(name, out var directVal))
             {
                 value = directVal;
                 return true;
             }
 
-            // 2️⃣ Case-insensitive match
             var keyCaseInsensitive = payload.Keys.FirstOrDefault(k => string.Equals(k, name, StringComparison.OrdinalIgnoreCase));
             if (keyCaseInsensitive != null)
             {
@@ -3153,7 +2972,6 @@ namespace EligibilityPlatform.Application.Services
                 return true;
             }
 
-            // 3️⃣ Normalized key match (ignore spaces, hyphens, etc.)
             var normalizedName = NormalizeKey(name);
             var normalizedKey = payload.Keys.FirstOrDefault(k => NormalizeKey(k) == normalizedName);
             if (normalizedKey != null)
@@ -3165,13 +2983,55 @@ namespace EligibilityPlatform.Application.Services
             return false;
         }
 
+        private object? GetBoundParameterValue(string systemParameterName, int tenantId, Dictionary<int, object> mappedKeyValues, Dictionary<string, object>? rawKeyValues = null)
+        {
+            // Check if there is a binding for this system parameter (case-insensitive)
+            var binding = _uow.ParameterBindingRepository.Query()
+                .Include(b => b.SystemParameter)
+                .FirstOrDefault(b => b.TenantId == tenantId && b.SystemParameter!.Name == systemParameterName);
+
+            if (binding?.MappedParameterId != null)
+            {
+                // If bound, try to get value from the mapped parameter ID
+                if (mappedKeyValues.TryGetValue(binding.MappedParameterId.Value, out var val))
+                    return val;
+
+                // Also check rawKeyValues by mapped parameter name if provided
+                if (rawKeyValues != null)
+                {
+                    var mappedParam = _uow.ParameterRepository.Query().FirstOrDefault(p => p.ParameterId == binding.MappedParameterId);
+                    if (mappedParam != null)
+                    {
+                        var match = rawKeyValues.FirstOrDefault(k => string.Equals(k.Key, mappedParam.ParameterName, StringComparison.OrdinalIgnoreCase));
+                        if (!match.Equals(default(KeyValuePair<string, object>)))
+                            return match.Value;
+                    }
+                }
+            }
+
+            //   try to find the value by the systemParameterName itself in rawKeyValues
+            if (rawKeyValues != null)
+            {
+                var match = rawKeyValues.FirstOrDefault(k => string.Equals(k.Key, systemParameterName, StringComparison.OrdinalIgnoreCase));
+                if (!match.Equals(default(KeyValuePair<string, object>)))
+                    return match.Value;
+            }
+
+            // Also check if any parameter with this name (case-insensitive) exists in mappedKeyValues
+            var defaultParam = _uow.ParameterRepository.Query()
+                .FirstOrDefault(p => p.TenantId == tenantId && p.ParameterName == systemParameterName);
+            if (defaultParam != null && mappedKeyValues.TryGetValue(defaultParam.ParameterId, out var mappedVal))
+            {
+                return mappedVal;
+            }
+
+            return null;
+        }
+
+
         #endregion
 
-        static string? GetParam(Dictionary<string, object?> dict, string key)
-        {
-            var normalizedKey = key.Replace(" ", "").ToLowerInvariant();
-            return dict.TryGetValue(normalizedKey, out var value) ? value?.ToString() : null;
-        }
+
         public async Task<object> CallYaqeenApi(string nationalId, EvaluationHistory evaluation)
         {
             //var yaqeenRequest = new { NationalId = nationalId };
@@ -3407,10 +3267,6 @@ namespace EligibilityPlatform.Application.Services
                     }
                 };
 
-                // Save request + response + no error
-                //evaluation.FutureWorksApiRequest = JsonSerializer.Serialize(futureWorksRequest);
-                //evaluation.FutureWorksApiResponse = JsonSerializer.Serialize(mockResponse);
-
                 return mockResponse;
             }
             catch (Exception ex)
@@ -3484,28 +3340,28 @@ namespace EligibilityPlatform.Application.Services
             }
         }
 
-        private BREIntegrationResponse TransformToResponse(
-      EligibleAmountResults eligibilityResult,
-      long processingTimeMs,
-      string requestId,
-      EvaluationHistory evaluation,
-      ScoringResult scoringResult)
+        private BREIntegrationResponse TransformToResponse(EligibleAmountResults eligibilityResult, long processingTimeMs, string requestId, EvaluationHistory evaluation, ScoringResult scoringResult)
         {
             var eligibleProducts = new List<EligibleProduct>();
             var nonEligibleProducts = new List<NonEligibleProduct>();
 
             var allRejectionReasons = _uow.RejectionReasonRepository.Query().ToList();
+            var allParameters = _uow.ParameterRepository.Query().ToList(); // Load all parameters
 
             // Store unique failure reasons
             var uniqueFailureReasons = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            // Normalize skip failure reasons ONCE
+            var skipFailureReasonsNormalized = new HashSet<string>(
+            sourceArray.Select(NormalizeForMatch)
+            );
 
             if (eligibilityResult.Products != null)
             {
                 foreach (var product in eligibilityResult.Products)
                 {
-                    if (product.Iseligible)
+                    if (product.IsEligible)
                     {
-                        // Add eligible product
                         eligibleProducts.Add(new EligibleProduct
                         {
                             ProductCode = product.ProductCode,
@@ -3513,6 +3369,7 @@ namespace EligibilityPlatform.Application.Services
                             MaxFinancingPercentage = product.MaximumProductCapPercentage,
                             EligibleAmount = product.EligibleAmount,
                             ProductCapAmount = product.ProductCapAmount,
+                            IsEligible = true
                         });
                     }
                     else
@@ -3529,32 +3386,52 @@ namespace EligibilityPlatform.Application.Services
                             .Select(m => m.Trim())
                             .ToList();
 
-                        var skipFailureReasons = new List<string>
-                {"No Rule Match",
-                    "Could not find eligible amount criteria.",
-                    "Customer’s score does not satisfy eligibility requirements."
-                };
-
                         foreach (var msg in messages)
                         {
                             string cleanedMsg = NormalizeForMatch(msg);
 
+                            // Extract parameterId and factorName from message
                             var parts = msg.Split("Factor", StringSplitOptions.RemoveEmptyEntries);
-                            string paramName = parts.Length > 0 ? NormalizeForMatch(parts[0]) : "";
+                            string parameterIdStr = parts.Length > 0 ? parts[0].Trim() : "";
                             string factorName = parts.Length > 1 ? NormalizeForMatch(parts[1]) : "";
+                            string numericOnly = ExtractNumericValue(parameterIdStr);
 
+                            // Try to parse parameterId
+                            bool hasParameterId = int.TryParse(numericOnly, out int parameterId);
+
+                            if (hasParameterId)
+                            {
+                                var parameter = allParameters.FirstOrDefault(p => p.ParameterId == parameterId);
+                                if (parameter != null && !string.IsNullOrEmpty(parameter.RejectionReasonCode))
+                                {
+                                    nonEligible.RejectionReasons.Add(new RejectionReason
+                                    {
+                                        Code = parameter.RejectionReasonCode,
+                                        Description = parameter.RejectionReason ?? parameter.ParameterName
+                                    });
+
+                                    if (eligibleProducts.Count == 0)
+                                    {
+                                        uniqueFailureReasons.Add(parameter.RejectionReason ?? parameter.ParameterName!);
+                                    }
+
+                                    continue;
+                                }
+                            }
+
+                            string normalizedParamId = NormalizeForMatch(parameterIdStr);
                             var matched = allRejectionReasons.FirstOrDefault(r =>
-                                !string.IsNullOrEmpty(r.Description) &&
-                                NormalizeForMatch(r.Description).Contains(paramName, StringComparison.OrdinalIgnoreCase));
+                            {
+                                if (string.IsNullOrEmpty(r.Description))
+                                    return false;
 
-                            matched ??= allRejectionReasons.FirstOrDefault(r =>
-                                !string.IsNullOrEmpty(r.Description) &&
-                                NormalizeForMatch(r.Description).Contains(factorName, StringComparison.OrdinalIgnoreCase));
+                                var normalizedDesc = NormalizeForMatch(r.Description);
 
-                            matched ??= allRejectionReasons.FirstOrDefault(r =>
-                                !string.IsNullOrEmpty(r.Description) &&
-                                NormalizeForMatch(r.Description).Contains(cleanedMsg, StringComparison.OrdinalIgnoreCase));
-
+                                return
+                                    (!string.IsNullOrEmpty(normalizedParamId) && normalizedDesc.Contains(normalizedParamId)) ||
+                                    (!string.IsNullOrEmpty(factorName) && normalizedDesc.Contains(factorName)) ||
+                                    (!string.IsNullOrEmpty(cleanedMsg) && normalizedDesc.Contains(cleanedMsg));
+                            });
 
                             if (matched != null)
                             {
@@ -3564,31 +3441,44 @@ namespace EligibilityPlatform.Application.Services
                                     Description = matched.Description
                                 });
 
-                                // Add to failure reasons only when:
-                                //   - there are zero eligible products
-                                //   - it is not in skip list
-                                //   - not already added
                                 if (eligibleProducts.Count == 0 &&
-                                    !skipFailureReasons.Any(s =>
-                                        matched.Description!.Contains(s, StringComparison.OrdinalIgnoreCase)))
+                                    !skipFailureReasonsNormalized.Contains(
+                                        NormalizeForMatch(matched.Description!)
+                                    ))
                                 {
                                     uniqueFailureReasons.Add(matched.Description!);
                                 }
-                            }
-                            else
-                            {
-                                var defaultReason = $"{paramName} does not meet eligibility criteria.";
 
+                                continue;
+                            }
+
+                            if (skipFailureReasonsNormalized.Contains(cleanedMsg))
+                            {
                                 nonEligible.RejectionReasons.Add(new RejectionReason
                                 {
-                                    Code = "ELIGIBILITY_FAILED",
-                                    Description = defaultReason
+                                    Code = "BRE_MESSAGE",
+                                    Description = msg
                                 });
 
                                 if (eligibleProducts.Count == 0)
                                 {
-                                    uniqueFailureReasons.Add(defaultReason);
+                                    uniqueFailureReasons.Add(msg);
                                 }
+
+                                continue;
+                            }
+
+                            var defaultReason = "Does not meet eligibility criteria.";
+
+                            nonEligible.RejectionReasons.Add(new RejectionReason
+                            {
+                                Code = "ELIGIBILITY_FAILED",
+                                Description = defaultReason
+                            });
+
+                            if (eligibleProducts.Count == 0)
+                            {
+                                uniqueFailureReasons.Add(defaultReason);
                             }
                         }
 
@@ -3597,7 +3487,6 @@ namespace EligibilityPlatform.Application.Services
                 }
             }
 
-            // Final: Set FailureReason only once
             evaluation.FailurReason = uniqueFailureReasons.Count > 0
                 ? string.Join(", ", uniqueFailureReasons)
                 : null;
@@ -3614,31 +3503,25 @@ namespace EligibilityPlatform.Application.Services
             };
         }
 
-
-
-
         // Normalize string: remove punctuation, lowercase, trim
         private static string NormalizeForMatch(string input)
         {
-            if (string.IsNullOrWhiteSpace(input)) return "";
+            if (string.IsNullOrWhiteSpace(input))
+                return string.Empty;
 
             return new string([.. input.Where(char.IsLetterOrDigit)])
-                .ToLower()
-                .Trim();
+                .ToLowerInvariant();
         }
+        private static string ExtractNumericValue(string input)
+        {
+            if (string.IsNullOrWhiteSpace(input))
+                return string.Empty;
 
-
-        /// <summary>
-        /// Extracts the parameter or factor name from a validation message
-        /// Example: "Validation failed for condition: Blacklist Expected Blacklist = False"
-        /// Returns "Blacklist"
-        /// </summary>
-
+            return new string([.. input.Where(char.IsDigit)]);
+        }
 
         /// <summary>
         /// Normalize a string: remove punctuation, lowercase, and trim
-
-
 
         [GeneratedRegex("([a-z])([A-Z])")]
         private static partial Regex MyRegex1();
@@ -3650,12 +3533,11 @@ namespace EligibilityPlatform.Application.Services
         private static partial Regex MyRegex4();
         [GeneratedRegex(@"\bAND\b", RegexOptions.IgnoreCase, "en-US")]
         private static partial Regex MyRegex5();
-
-
-
+        [GeneratedRegex(@"^\s*(\d+)\s*(>=|<=|>|<|=|inlist|notinlist|!=|range)\s*(.*)\s*$", RegexOptions.IgnoreCase, "en-US")]
+        private static partial Regex MyRegex6();
+        [GeneratedRegex(@"^(-?\d+(?:\.\d+)?)-(-?\d+(?:\.\d+)?)$")]
+        private static partial Regex MyRegex7();
     }
-
-
     // Custom Exception
     public class BREIntegrationException : Exception
     {

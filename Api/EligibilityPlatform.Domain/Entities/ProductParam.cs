@@ -1,6 +1,6 @@
-﻿namespace EligibilityPlatform.Domain.Entities;
+﻿namespace MEligibilityPlatform.Domain.Entities;
 
-public partial class ProductParam
+public partial class ProductParam : ITenantEntity
 {
     public int ProductId { get; set; }
 
@@ -8,7 +8,7 @@ public partial class ProductParam
 
     public int? DisplayOrder { get; set; }
 
-    public int EntityId { get; set; }
+    public int TenantId { get; set; }
 
     public string? ParamValue { get; set; }
 

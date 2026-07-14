@@ -1,9 +1,10 @@
-﻿using EligibilityPlatform.Application.Attributes;
-using EligibilityPlatform.Application.Services.Inteface;
-using EligibilityPlatform.Domain.Models;
+﻿using MEligibilityPlatform.Application.Constants;
+using MEligibilityPlatform.Application.Services.Interface;
+using MEligibilityPlatform.Domain.Models;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
-namespace EligibilityPlatform.Controllers
+namespace MEligibilityPlatform.Controllers
 {
     /// <summary>
     /// API controller for managing category operations.
@@ -28,15 +29,15 @@ namespace EligibilityPlatform.Controllers
         /// </summary>
         /// <returns>An <see cref="IActionResult"/> containing a list of <see cref="CategoryListModel"/> objects.</returns>
         /// 
-        [RequireRole("View Products Screen")]
+        [Authorize(Policy = Permissions.Category.View)]
 
         [HttpGet("getall")]
-        public IActionResult GetAll()
+        public async Task<IActionResult> GetAll()
         {
             /// <summary>
             /// Retrieves all categories for the current user's entity from the service.
             /// </summary>
-            List<CategoryListModel> result = _categoryService.GetAll(User.GetEntityId());
+            List<CategoryListModel> result = await _categoryService.GetAll(User.GetTenantId());
 
             /// <summary>
             /// Returns successful response with the retrieved categories.
@@ -50,7 +51,7 @@ namespace EligibilityPlatform.Controllers
         /// <param name="id">The unique identifier of the category.</param>
         /// <returns>An <see cref="IActionResult"/> containing the <see cref="CategoryListModel"/> if found; otherwise, not found.</returns>
         /// 
-        [RequireRole("View Products Screen")]
+        [Authorize(Policy = Permissions.Category.View)]
 
         [HttpGet("{id}")]
         public IActionResult Get(int id)
@@ -58,7 +59,7 @@ namespace EligibilityPlatform.Controllers
             /// <summary>
             /// Retrieves a specific category by ID for the current user's entity from the service.
             /// </summary>
-            var result = _categoryService.GetById(User.GetEntityId(), id);
+            var result = _categoryService.GetById(User.GetTenantId(), id);
 
             /// <summary>
             /// Checks if the category was found.
@@ -85,7 +86,7 @@ namespace EligibilityPlatform.Controllers
         /// <param name="category">The <see cref="CategoryCreateUpdateModel"/> to add.</param>
         /// <returns>An <see cref="IActionResult"/> indicating the result of the operation.</returns>
         /// 
-        [RequireRole("Add new Category")]
+        [Authorize(Policy = Permissions.Category.Create)]
 
         [HttpPost]
         public async Task<IActionResult> Post(CategoryCreateUpdateModel category)
@@ -94,12 +95,12 @@ namespace EligibilityPlatform.Controllers
             /// Sets the entity ID from the current user's context.
             /// </summary>
             /// 
-            category.EntityId = User.GetEntityId();
+            category.TenantId = User.GetTenantId();
 
             /// <summary>
             /// Gets the current user's name for audit tracking.
             /// </summary>
-            string? UserName = User?.Identity?.Name;
+            string? UserName = User.GetUserName();
 
             /// <summary>
             /// Sets the created and updated by fields to the current user.
@@ -135,7 +136,7 @@ namespace EligibilityPlatform.Controllers
         /// <param name="category">The <see cref="CategoryUpdateModel"/> to update.</param>
         /// <returns>An <see cref="IActionResult"/> indicating the result of the operation.</returns>
         /// 
-        [RequireRole("Edit Category")]
+        [Authorize(Policy = Permissions.Category.Edit)]
 
         [HttpPut]
         public async Task<IActionResult> Put(CategoryUpdateModel category)
@@ -143,7 +144,7 @@ namespace EligibilityPlatform.Controllers
             /// <summary>
             /// Gets the current user's name for audit tracking.
             /// </summary>
-            string UserName = User.Identity?.Name ?? "";
+            string UserName = User.GetUserName();
 
             /// <summary>
             /// Sets the updated by field to the current user.
@@ -153,7 +154,7 @@ namespace EligibilityPlatform.Controllers
             /// <summary>
             /// Sets the entity ID from the current user's context.
             /// </summary>
-            category.EntityId = User.GetEntityId();
+            category.TenantId = User.GetTenantId();
 
             /// <summary>
             /// Validates the model state before processing.
@@ -183,7 +184,7 @@ namespace EligibilityPlatform.Controllers
         /// <param name="id">The unique identifier of the category to delete.</param>
         /// <returns>An <see cref="IActionResult"/> indicating the result of the operation.</returns>
         /// 
-        [RequireRole("Delete Category")]
+        [Authorize(Policy = Permissions.Category.Delete)]
 
         [HttpDelete]
         public async Task<IActionResult> Delete(int id)
@@ -191,7 +192,7 @@ namespace EligibilityPlatform.Controllers
             /// <summary>
             /// Calls the service to delete a category for the current user's entity.
             /// </summary>
-            var message = await _categoryService.Remove(User.GetEntityId(), id);
+            var message = await _categoryService.Remove(User.GetTenantId(), id);
 
             /// <summary>
             /// Returns successful response indicating the category was deleted.
@@ -215,7 +216,7 @@ namespace EligibilityPlatform.Controllers
         /// <param name="ids">The list of unique identifiers of the categories to delete.</param>
         /// <returns>An <see cref="IActionResult"/> indicating the result of the operation.</returns>
         /// 
-        [RequireRole("Delete Category")]
+        [Authorize(Policy = Permissions.Category.Delete)]
         [HttpDelete("multipledelete")]
         public async Task<IActionResult> DeleteMultiple([FromBody] List<int> ids)
         {
@@ -233,7 +234,7 @@ namespace EligibilityPlatform.Controllers
             /// <summary>
             /// Calls the service to delete multiple categories for the current user's entity.
             /// </summary>
-            var message = await _categoryService.RemoveMultiple(User.GetEntityId(), ids);
+            var message = await _categoryService.RemoveMultiple(User.GetTenantId(), ids);
 
             /// <summary>
             /// Returns successful response indicating the categories were deleted.
@@ -245,21 +246,22 @@ namespace EligibilityPlatform.Controllers
         /// <summary>
         /// Imports categories from a file for the specified entity.
         /// </summary>
-        /// <param name="entityId">The entity ID.</param>
+        /// <param name="tenantId">The entity ID.</param>
         /// <param name="file">The file to import.</param>
         /// <param name="createdBy">The creator of the import.</param>
         /// <returns>An <see cref="IActionResult"/> indicating the result of the import operation.</returns>
         /// 
-        [RequireRole("Import Category")]
+        [Authorize(Policy = Permissions.Category.Import)]
 
         [HttpPost("import")]
-        public async Task<IActionResult> ImportCategory(int entityId, IFormFile file)
+        public async Task<IActionResult> ImportCategory(IFormFile file)
         {
             /// <summary>
             /// Validates that a file was uploaded and has content.
             /// </summary>
             /// 
-            var userName = User.Identity!.Name;
+            var userName = User.GetUserName();
+            var tenantId = User.GetTenantId();
 
             if (file == null || file.Length == 0)
                 /// <summary>
@@ -275,7 +277,7 @@ namespace EligibilityPlatform.Controllers
                 /// <summary>
                 /// Calls the service to import categories from the file.
                 /// </summary>
-                string resultMessage = await _categoryService.ImportCategory(entityId, file.OpenReadStream(), userName ?? "");
+                string resultMessage = await _categoryService.ImportCategory(tenantId, file.OpenReadStream(), userName ?? "");
 
                 /// <summary>
                 /// Returns successful response with the import result message.
@@ -294,26 +296,18 @@ namespace EligibilityPlatform.Controllers
             }
         }
 
-        /// <summary>
-        /// Exports selected categories for the current entity.
-        /// </summary>
-        /// <param name="selectedCategoryIds">The list of selected category IDs to export.</param>
-        /// <returns>An <see cref="IActionResult"/> containing the exported file.</returns>
-        /// 
-        [RequireRole("Export Category")]
-
+        [Authorize(Policy = Permissions.Category.Export)]
         [HttpPost("export")]
-        public async Task<IActionResult> ExportCategory([FromBody] List<int> selectedCategoryIds)
+        public async Task<IActionResult> ExportCategory([FromBody] ExportRequestModel request)
         {
-            /// <summary>
-            /// Calls the service to export categories for the current user's entity.
-            /// </summary>
-            var stream = await _categoryService.ExportCategory(User.GetEntityId(), selectedCategoryIds);
+            // Exports categories to a stream based on standardized logic
+            var stream = await _categoryService.ExportCategory(User.GetTenantId(), request);
 
-            /// <summary>
-            /// Returns the exported file as a downloadable Excel document.
-            /// </summary>
-            return File(stream, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "entities.xlsx");
+            if (stream == null || stream.Length == 0)
+                return Ok(new ResponseModel { IsSuccess = false, Message = GlobalcConstants.NoRecordsToExport });
+
+            // Returns the exported file as a downloadable Excel file
+            return File(stream, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Category.xlsx");
         }
 
         /// <summary>
@@ -326,7 +320,7 @@ namespace EligibilityPlatform.Controllers
             /// <summary>
             /// Calls the service to download the category import template.
             /// </summary>
-            byte[] excelBytes = await _categoryService.DownloadTemplate();
+            byte[] excelBytes = await _categoryService.DownloadTemplate(User.GetTenantId());
 
             /// <summary>
             /// Returns the template file as a downloadable Excel document.

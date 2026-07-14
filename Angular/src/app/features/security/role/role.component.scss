@@ -1,75 +1,56 @@
 .container {
-    padding: 20px;
-  }
+  padding: 20px;
+}
 
-  table {
-    width: 100%;
-    background-color: #f8f8f8;
-  }
-  
-  table tr.select-row {
-    background-color: #f8f8f8 !important; 
-    color: #17355A;
-    font-size: 14px;
-  }
 
-  .paginator {
-    background-color: white;
-  }
-  
-  table tr.select-row:hover {
-    cursor: pointer; /* Change the cursor to pointer on hover */
-  }
-  
-  .table {
-    margin-top: 20px;
-  }
-  
-  .dropdown-menu {
-    display: block;
-    position: absolute;
-  }
-  .bgColorWhite {
-    background-color: #f8f8f8;
-  }
 
-  .tableHeader {
-    background-color: #f8f8f8;
-    color: #1CAEC8;
-    font-size: 16px;
-    //font-weight: 600;
-  }
+.table {
+  margin-top: 20px;
+}
 
-  .cellStyling {
-    border-bottom: 5px solid white !important;
-  }
+.dropdown-menu {
+  display: block;
+  position: absolute;
+}
 
-  .moduleLabel {
-    font-size: 20px;
-    font-weight: 500;
-  }
-  
-  .card {
-    background: #f9f9f9;
-    border-radius: 5px;
-    box-shadow: 0 2px 5px rgba(0, 0, 0, 0.1);
-  }
-  
-  .button-spacing button {
-    margin-right: 15px;
-  
-    &:last-child {
-      margin-right: 0;
-      /* Remove margin for the last button */
-    }
-  }
 
-  .clickable-icon {
-    cursor: pointer; /* Makes the icon clickable */
-    transition: transform 0.2s ease-in-out;
-  
-    &:hover {
-      transform: scale(1.2); /* Slight zoom effect on hover */
-    }
-  }
 
+
+
+
+.moduleLabel {
+  font-size: 20px;
+  font-weight: 500;
+}
+
+.card {
+  background: #f9f9f9;
+  border-radius: 5px;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.1);
+}
+
+.button-spacing button {
+  margin-right: 15px;
+
+  &:last-child {
+    margin-right: 0;
+    /* Remove margin for the last button */
+  }
+}
+
+
+.clickable-icon.disabled {
+  opacity: 0.5;
+  filter: grayscale(1);
+}
+
+.self-tag {
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 500;
+  color: #6c757d;
+  background: #f8f9fa;
+  border: 1px solid #dee2e6;
+}

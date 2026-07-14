@@ -1,15 +1,15 @@
 ﻿using System.ComponentModel.DataAnnotations;
 
-namespace EligibilityPlatform.Domain.Entities;
+namespace MEligibilityPlatform.Domain.Entities;
 
-public partial class ManagedList
+public partial class ManagedList : ITenantEntity
 {
     [Key]
     public int ListId { get; set; }
 
-    public string? ListName { get; set; }
+    public string ListName { get; set; } = string.Empty;
 
-    public int EntityId { get; set; }
+    public int TenantId { get; set; }
 
     public DateTime UpdatedByDateTime { get; set; }
 
@@ -21,7 +21,7 @@ public partial class ManagedList
 
     public bool IsImport { get; set; }
 
-    public virtual Entity? Entity { get; set; }
+    //public virtual Entity? Entity { get; set; }
 
     public virtual ICollection<ListItem> ListItems { get; set; } = [];
 }

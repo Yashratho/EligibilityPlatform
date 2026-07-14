@@ -1,49 +1,55 @@
-
-
+<!-- Title Bar: Tenant Logo+Name on LEFT, Language+Profile on RIGHT -->
 <mat-toolbar color="primary" class="toolbar">
-    <!-- Search Bar -->
-    <!-- <div class="search-bar">
-        <mat-form-field appearance="outline" class="custom-search-field">
-            <mat-icon matPrefix>search</mat-icon>
-            <input matInput placeholder="Search">
-        </mat-form-field>
-    </div> -->
-
-    <!-- <div class="search-container">
-        <input type="text" class="search-input" placeholder="{{ 'Search' | translate }}" />
-    </div> -->
-
-    <span class="example-spacer"></span>
-
-    <!-- Notification Icon -->
-    <!-- <button mat-icon-button aria-label="Notifications" style="margin-right: 20px;">
-        <mat-icon matTooltip="Notifications">notifications</mat-icon>
-      </button> -->
-
-    <!-- Language Icon -->
-    <mat-menu #languageMenu="matMenu">
-        <button mat-menu-item (click)="changeLanguage('en')">EN</button>
-        <button mat-menu-item (click)="changeLanguage('ar')">AR</button>
-    </mat-menu>
-    <button mat-icon-button [matMenuTriggerFor]="languageMenu" aria-label="Language" style="margin-right: 40px;">
-        <mat-icon matTooltip="{{ 'Language' | translate }}">language</mat-icon>
-        <span class="lang-text">{{ currentLanguage.toUpperCase() }}</span>
-    </button>
-
-    <!-- User Profile -->
-    <!-- <div class="user-profile">
-        <img src="assets/images/user.jpg" alt="User Image" class="user-image">
-        <div class="user-info">
-            <span class="user-role">Administrator</span>
-            <span class="user-name">Mohammed Ahmed</span>
+    <div class="header-content">
+        <!-- LEFT: Dynamic Tenant Logo & Name -->
+        <div class="tenant-brand" style="display: flex; align-items: center; gap: 12px;">
+            <img *ngIf="tenantLogoUrl" [src]="tenantLogoUrl" alt="Tenant Logo" class="tenant-logo" style="max-height: 50px; width: 100px; object-fit: contain; border-radius: 6px;">
+            <div *ngIf="!tenantLogoUrl" class="tenant-logo-fallback" style="height: 47px; width: 70px; border-radius: 6px; background: #2563EB; color: #fff; display: flex; align-items: center; justify-content: center; font-size: 18px; font-weight: 700; text-transform: uppercase; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
+                {{ tenantInitials || 'T' }}
+            </div>
+            <span class="tenant-name" style="font-size: 16px; font-weight: 700; color: #0F172A;">
+                {{ tenantName || 'Default Tenant' }}
+            </span>
         </div>
-    </div> -->
-    <button mat-mini-fab [matMenuTriggerFor]="menu" style="margin-right: 30px;">
-        <mat-icon matTooltip="{{ 'Profile' | translate }}">person</mat-icon>
-    </button>
-    <mat-menu #menu="matMenu">
-        <button mat-menu-item routerLink="security/userprofile"><mat-icon>person</mat-icon> {{ 'My Profile' | translate
-            }}</button>
-        <button mat-menu-item (click)="logoutUser()"><mat-icon>logout</mat-icon>{{ 'Logout' | translate }}</button>
-    </mat-menu>
+
+        <span class="spacer"></span>
+
+        <!-- RIGHT: Language + User Profile (unchanged) -->
+        <div class="header-actions">
+            <!-- Language Selector -->
+            <button class="lang-btn" [matMenuTriggerFor]="languageMenu">
+                <mat-icon>language</mat-icon>
+                <span>{{ currentLanguage.toUpperCase() }}</span>
+            </button>
+            <mat-menu #languageMenu="matMenu" class="custom-menu">
+                <button mat-menu-item (click)="changeLanguage('en')">EN - English</button>
+                <button mat-menu-item (click)="changeLanguage('ar')">AR - Arabic</button>
+                <button mat-menu-item (click)="changeLanguage('hi')">HI - Hindi</button>
+            </mat-menu>
+
+            <!-- User Profile -->
+            <div class="user-profile">
+                <span class="user-name-text">{{ userName }}</span>
+                <button class="profile-btn" [matMenuTriggerFor]="profileMenu">
+                    <img *ngIf="userImageUrl" [src]="userImageUrl" alt="Profile" class="profile-image">
+                    <div *ngIf="!userImageUrl" class="avatar-fallback">{{ userInitials }}</div>
+                </button>
+            </div>
+            <mat-menu #profileMenu="matMenu" class="custom-menu">
+                <button mat-menu-item (click)="goToProfile()"><mat-icon>person</mat-icon> {{ 'My Profile' | translate
+                    }}</button>
+                <button mat-menu-item (click)="logoutUser()"><mat-icon>logout</mat-icon>{{ 'Logout' | translate
+                    }}</button>
+            </mat-menu>
+        </div>
+    </div>
 </mat-toolbar>
+
+<!-- Breadcrumb Strip (moved from title bar) -->
+<div class="breadcrumb-strip">
+    <div class="breadcrumb">
+        <span class="root">Platform</span>
+        <span class="separator">›</span>
+        <span class="current">{{ pageTitle | translate }}</span>
+    </div>
+</div>

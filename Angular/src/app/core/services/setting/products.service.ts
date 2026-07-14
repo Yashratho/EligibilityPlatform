@@ -36,8 +36,9 @@ export class ProductsService {
   }
 
   deleteMultipleCategories(listAry: any) {
-    return this.http.delete<any>(`${this.apiUrl}/category/multipledelete`, { body: listAry, headers: this.getHeaders() 
-}).pipe(catchError(this.handleError))
+    return this.http.delete<any>(`${this.apiUrl}/category/multipledelete`, {
+      body: listAry, headers: this.getHeaders()
+    }).pipe(catchError(this.handleError))
   }
 
   // exportCategories(): Observable<Blob> {
@@ -46,28 +47,41 @@ export class ProductsService {
   //   );
   // }
 
-  exportCategories(selectedIds: number[]): Observable<Blob> {
-    return this.http.post(`${this.apiUrl}/category/export`, selectedIds, { 
-      responseType: 'blob', headers: this.getHeaders() 
+  exportCategories(selectedIds: number[], searchTerm?: string): Observable<Blob> {
+    return this.http.post(`${this.apiUrl}/category/export`, { selectedIds: selectedIds, searchTerm }, {
+      responseType: 'blob', headers: this.getHeaders()
     }).pipe(
       catchError(this.handleError)
     );
   }
-
+  getProductImage(imageId: number): Observable<Blob> {
+    return this.http.get(
+      `${this.apiUrl}/product/drive-image/${imageId}`,
+      { responseType: 'blob', headers: this.getHeaders() }
+    );
+  }
+  uploadDriveImage(file: File): Observable<any> {
+    const formData = new FormData();
+    formData.append('file', file);
+    return this.http.post<any>(`${this.apiUrl}/product/upload-drive-image`, formData, { headers: this.getHeaders() });
+  }
+  deleteDriveImage(fileId: number): Observable<any> {
+    return this.http.delete<any>(`${this.apiUrl}/product/drive-image/${fileId}`, { headers: this.getHeaders() });
+  }
   DownloadCategoryTemplate(): Observable<Blob> {
     return this.http
-      .get(this.apiUrl + '/category/Download-Template', { responseType: 'blob', headers: this.getHeaders()  }).pipe(
+      .get(this.apiUrl + '/category/download-template', { responseType: 'blob', headers: this.getHeaders() }).pipe(
         catchError(this.handleError)
       );
   }
 
-  importCategory(file: File,createdBy:string): Observable<any> { // Return an Observable
+  importCategory(file: File): Observable<any> { // Return an Observable
     const formData = new FormData();
     formData.append('file', file);
     return this.http.post(this.apiUrl + `/category/import`, formData, { headers: this.getHeaders() }).pipe(catchError(this.handleError));
   }
 
-  
+
   /**
    * Info Crud service Api 
    */
@@ -79,12 +93,19 @@ export class ProductsService {
     return this.http.get<any>(`${this.apiUrl}/product/getallname`, { headers: this.getHeaders() }).pipe(catchError(this.handleError))
   }
 
-  addCategoriesInfo(payload: any) {
+  addCategoriesInfo(payload: FormData) {
     return this.http.post<any>(`${this.apiUrl}/product`, payload, { headers: this.getHeaders() }).pipe(catchError(this.handleError))
   }
 
-  updateCategoriesInfo(payload: any) {
+  updateCategoriesInfo(payload: FormData) {
     return this.http.put<any>(`${this.apiUrl}/product`, payload, { headers: this.getHeaders() }).pipe(catchError(this.handleError))
+  }
+
+  getImageUrl(tenantId: number, filename: string): string {
+    if (!filename) return '';
+    const parts = filename.replace(/\\/g, '/').split('/');
+    const file = parts[parts.length - 1];
+    return `${this.apiUrl}/product/image/${tenantId}/${file}`;
   }
 
   deleteCategoryInfoWithId(id: number) {
@@ -92,8 +113,9 @@ export class ProductsService {
   }
 
   deleteMultipleInfoItems(listAry: any) {
-    return this.http.delete<any>(`${this.apiUrl}/product/multipleDelete`, { body: listAry,headers: this.getHeaders() 
-}).pipe(catchError(this.handleError))
+    return this.http.delete<any>(`${this.apiUrl}/product/multipleDelete`, {
+      body: listAry, headers: this.getHeaders()
+    }).pipe(catchError(this.handleError))
   }
 
   // exportInfoList(): Observable<Blob> {
@@ -102,9 +124,9 @@ export class ProductsService {
   //   );
   // }
 
-  exportInfoList(selectedIds: number[]): Observable<Blob> {
-    return this.http.post(`${this.apiUrl}/product/export`, selectedIds, { 
-      responseType: 'blob', headers: this.getHeaders() 
+  exportInfoList(selectedIds: number[], searchTerm?: string): Observable<Blob> {
+    return this.http.post(`${this.apiUrl}/product/export`, { selectedIds: selectedIds, searchTerm }, {
+      responseType: 'blob', headers: this.getHeaders()
     }).pipe(
       catchError(this.handleError)
     );
@@ -112,18 +134,18 @@ export class ProductsService {
 
   DownloadInfoTemplate(): Observable<Blob> {
     return this.http
-      .get(this.apiUrl + '/product/Download-Template', { responseType: 'blob',headers: this.getHeaders() }).pipe(
+      .get(this.apiUrl + '/product/download-template', { responseType: 'blob', headers: this.getHeaders() }).pipe(
         catchError(this.handleError)
       );
   }
 
-  importInfo(file: File,createdBy:string): Observable<any> { // Return an Observable
+  importInfo(file: File): Observable<any> { // Return an Observable
     const formData = new FormData();
     formData.append('file', file);
     return this.http.post(this.apiUrl + `/product/import`, formData, { headers: this.getHeaders() }).pipe(catchError(this.handleError));
   }
 
-  
+
   /**
    * Details Crud Service Api
    */
@@ -150,9 +172,9 @@ export class ProductsService {
   //   );
   // }
 
-  exportDetails(selectedIds: number[]): Observable<Blob> {
-    return this.http.post(`${this.apiUrl}/productParam/export`, selectedIds, { 
-      responseType: 'blob',headers: this.getHeaders() 
+  exportDetails(selectedIds: number[], searchTerm?: string): Observable<Blob> {
+    return this.http.post(`${this.apiUrl}/productParam/export`, { selectedIds: selectedIds, searchTerm }, {
+      responseType: 'blob', headers: this.getHeaders()
     }).pipe(
       catchError(this.handleError)
     );
@@ -172,17 +194,17 @@ export class ProductsService {
 
   DownloadDetailsTemplate(): Observable<Blob> {
     return this.http
-      .get(this.apiUrl + '/productParam/Download-Template', { responseType: 'blob', headers: this.getHeaders() }).pipe(
+      .get(this.apiUrl + '/productParam/download-template', { responseType: 'blob', headers: this.getHeaders() }).pipe(
         catchError(this.handleError)
       );
   }
 
-  importDetails(file: File,createdBy:string): Observable<any> { // Return an Observable
+  importDetails(file: File): Observable<any> { // Return an Observable
     const formData = new FormData();
     formData.append('file', file);
-    return this.http.post(this.apiUrl + `/productParam/import?createdBy=${createdBy}`, formData, { headers: this.getHeaders() }).pipe(catchError(this.handleError));
+    return this.http.post(this.apiUrl + `/productParam/import`, formData, { headers: this.getHeaders() }).pipe(catchError(this.handleError));
   }
-  
+
   getParameterList() {
     return this.http.get<any>(`${this.apiUrl}/parameter/GetAll`, { headers: this.getHeaders() }).pipe(catchError(this.handleError))
   }
@@ -195,7 +217,7 @@ export class ProductsService {
     return this.http.get<any>(`${this.apiUrl}/factors/getValueByParameterId?parameterId=${parameterId}`, { headers: this.getHeaders() }).pipe(catchError(this.handleError))
   }
 
-  
+
   private handleError(error: HttpErrorResponse): Observable<never> {
     let errorMessage = 'An unknown error occurred!';
     console.log("error.error ", error.error)

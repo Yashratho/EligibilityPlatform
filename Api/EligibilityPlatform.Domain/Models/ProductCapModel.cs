@@ -1,6 +1,6 @@
 ﻿using System.ComponentModel.DataAnnotations;
 
-namespace EligibilityPlatform.Domain.Models
+namespace MEligibilityPlatform.Domain.Models
 {
     public class ProductCapModel
     {
@@ -17,6 +17,7 @@ namespace EligibilityPlatform.Domain.Models
 
         [Range(0, 100, ErrorMessage = "ProductCapPercentage must be between 0 and 100.")]
         public decimal ProductCapPercentage { get; set; }
+        public int TenantId { get; set; }
 
 
     }

@@ -1,12 +1,12 @@
 ﻿using System.Reflection.Metadata;
 
-namespace EligibilityPlatform.Domain.Entities;
+namespace MEligibilityPlatform.Domain.Entities;
 
-public partial class Factor
+public partial class Factor : ITenantEntity
 {
     public int FactorId { get; set; }
 
-    public string? FactorName { get; set; }
+    public string FactorName { get; set; } = string.Empty;
 
     public string? Note { get; set; }
 
@@ -14,11 +14,11 @@ public partial class Factor
 
     public string? Value2 { get; set; }
 
-    public int? ParameterId { get; set; }
+    public int ParameterId { get; set; }
 
     public int? ConditionId { get; set; }
 
-    public int EntityId { get; set; }
+    public int TenantId { get; set; }
 
     public DateTime UpdatedByDateTime { get; set; }
 
@@ -32,7 +32,7 @@ public partial class Factor
 
     public virtual Condition? Condition { get; set; }
 
-    public virtual Entity? Entity { get; set; }
+    //public virtual Entity? Entity { get; set; }
 
     public virtual Parameter? Parameter { get; set; }
 }

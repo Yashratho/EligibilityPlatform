@@ -1,8 +1,8 @@
 ﻿using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Serialization;
-using EligibilityPlatform.Domain.Enums;
+using MEligibilityPlatform.Domain.Enums;
 
-namespace EligibilityPlatform.Domain.Models
+namespace MEligibilityPlatform.Domain.Models
 {
     public class MakerCheckerModel
     {
@@ -38,6 +38,9 @@ namespace EligibilityPlatform.Domain.Models
 
         public string? CheckerName { get; set; }
         public string? MakerName { get; set; }
+        [JsonIgnore]
+        public int TenantId { get; set; }
+
     }
 
     //public class MakerCheckerGetModel : MakerCheckerModel
@@ -104,6 +107,8 @@ namespace EligibilityPlatform.Domain.Models
         [JsonIgnore]
 
         public string? MakerName { get; set; }
+        [JsonIgnore]
+        public int TenantId { get; set; }
     }
     public class MakerCheckerModelCopy
     {

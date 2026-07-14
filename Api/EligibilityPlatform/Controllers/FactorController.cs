@@ -1,11 +1,11 @@
-﻿using EligibilityPlatform.Application.Attributes;
-using EligibilityPlatform.Application.Services.Inteface;
-using EligibilityPlatform.Domain.Entities;
-using EligibilityPlatform.Domain.Models;
+﻿using MEligibilityPlatform.Application.Constants;
+using MEligibilityPlatform.Application.Services.Interface;
+using MEligibilityPlatform.Domain.Entities;
+using MEligibilityPlatform.Domain.Models;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
-namespace EligibilityPlatform.Controllers
+namespace MEligibilityPlatform.Controllers
 {
     /// <summary>
     /// API controller for managing factor operations.
@@ -29,12 +29,13 @@ namespace EligibilityPlatform.Controllers
         /// </summary>
         /// <returns>An <see cref="IActionResult"/> containing a list of <see cref="FactorListModel"/> objects.</returns>
         /// 
-        [RequireRole("View Factors Screen")]
+        [Authorize(Policy = Permissions.Factor.View)]
+
         [HttpGet("getall")]
-        public IActionResult Get()
+        public async Task<IActionResult> Get()
         {
             // Retrieves all factor records for the current entity
-            List<FactorListModel> result = _factorService.GetAll(User.GetEntityId());
+            List<FactorListModel> result = await _factorService.GetAll(User.GetTenantId());
             // Returns success response with the retrieved factor list
             return Ok(new ResponseModel { IsSuccess = true, Data = result, Message = GlobalcConstants.Success });
         }
@@ -44,12 +45,13 @@ namespace EligibilityPlatform.Controllers
         /// </summary>
         /// <param name="id">The unique identifier of the factor.</param>
         /// <returns>An <see cref="IActionResult"/> containing the <see cref="FactorListModel"/> if found; otherwise, not found.</returns>
-        [RequireRole("View Factors Screen")]
+        [Authorize(Policy = Permissions.Factor.View)]
+
         [HttpGet("{id}")]
         public IActionResult Get(int id)
         {
             // Retrieves a factor record by ID for the current entity
-            var result = _factorService.GetById(User.GetEntityId(), id);
+            var result = _factorService.GetById(User.GetTenantId(), id);
             // Checks if the factor was found
             if (result != null)
             {
@@ -69,18 +71,19 @@ namespace EligibilityPlatform.Controllers
         /// <param name="factor">The <see cref="FactorAddUpdateModel"/> to add.</param>
         /// <returns>An <see cref="IActionResult"/> indicating the result of the operation.</returns>
         /// 
-        [RequireRole("Add new Factor")]
+        [Authorize(Policy = Permissions.Factor.Create)]
+
         [HttpPost]
         public async Task<IActionResult> Post(FactorAddUpdateModel factor)
         {
             // Gets the current user's name
-            string? UserName = User.Identity?.Name;
+            string? UserName = User.GetUserName();
             // Sets the created by field with current user
             factor.CreatedBy = UserName;
             // Sets the updated by field with current user
             factor.UpdatedBy = UserName;
             // Sets the entity ID from current user context
-            factor.EntityId = User.GetEntityId();
+            factor.TenantId = User.GetTenantId();
             // Validates the model state
             if (!ModelState.IsValid)
             {
@@ -99,13 +102,15 @@ namespace EligibilityPlatform.Controllers
         /// <param name="factor">The <see cref="FactorAddUpdateModel"/> to update.</param>
         /// <returns>An <see cref="IActionResult"/> indicating the result of the operation.</returns>
         /// 
-        [RequireRole("Edit Factor")]
+
+        [Authorize(Policy = Permissions.Factor.Edit)]
+
         [HttpPut]
         public async Task<IActionResult> Put(FactorAddUpdateModel factor)
         {
             // Sets the entity ID from current user context
-            factor.EntityId = User.GetEntityId();
-            var userName = User.Identity!.Name;
+            factor.TenantId = User.GetTenantId();
+            var userName = User.GetUserName();
             factor.UpdatedBy = userName;
             // Validates the model state
             if (!ModelState.IsValid)
@@ -125,13 +130,13 @@ namespace EligibilityPlatform.Controllers
         /// <param name="id">The unique identifier of the factor to delete.</param>
         /// <returns>An <see cref="IActionResult"/> indicating the result of the operation.</returns>
         /// 
-        [RequireRole("Delete Factor")]
+        [Authorize(Policy = Permissions.Factor.Delete)]
 
         [HttpDelete]
         public async Task<IActionResult> Delete(int id)
         {
             // Deletes the factor record by ID for current entity
-            await _factorService.Delete(User.GetEntityId(), id);
+            await _factorService.Delete(User.GetTenantId(), id);
             // Returns success response for deleted operation
             return Ok(new ResponseModel { IsSuccess = true, Message = GlobalcConstants.Deleted });
         }
@@ -142,15 +147,18 @@ namespace EligibilityPlatform.Controllers
         /// <param name="selectedFactorIds">The list of selected factor IDs to export.</param>
         /// <returns>An <see cref="IActionResult"/> containing the exported file.</returns>
         /// 
-        [RequireRole("Export Factors")]
-
+        [Authorize(Policy = Permissions.Factor.Export)]
         [HttpPost("export")]
-        public async Task<IActionResult> ExportFactors([FromBody] List<int> selectedFactorIds)
+        public async Task<IActionResult> ExportFactors([FromBody] ExportRequestModel request)
         {
-            // Exports selected factors and gets the file stream
-            var stream = await _factorService.ExportFactors(User.GetEntityId(), selectedFactorIds);
-            // Returns the exported file as Excel document
-            return File(stream, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Factor.xlsx");
+            // Exports factors to a stream based on standardized logic
+            var stream = await _factorService.ExportFactors(User.GetTenantId(), request);
+
+            if (stream == null || stream.Length == 0)
+                return Ok(new ResponseModel { IsSuccess = false, Message = GlobalcConstants.NoRecordsToExport });
+
+            // Returns the exported file as a downloadable Excel file
+            return File(stream, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "factors.xlsx");
         }
 
         /// <summary>
@@ -160,12 +168,12 @@ namespace EligibilityPlatform.Controllers
         /// <param name="createdBy">The creator of the import.</param>
         /// <returns>An <see cref="IActionResult"/> indicating the result of the import operation.</returns>
         /// 
-        [RequireRole("Import factor")]
+        [Authorize(Policy = Permissions.Factor.Import)]
 
         [HttpPost("import")]
         public async Task<IActionResult> ImportFactor(IFormFile file)
         {
-            var userName = User.Identity!.Name;
+            var userName = User.GetUserName();
 
             // Validates if file exists and has content
             if (file == null || file.Length == 0)
@@ -174,7 +182,7 @@ namespace EligibilityPlatform.Controllers
             try
             {
                 // Imports factors from the uploaded file stream
-                string resultMessage = await _factorService.ImportFactor(User.GetEntityId(), file.OpenReadStream(), userName ?? "");
+                string resultMessage = await _factorService.ImportFactor(User.GetTenantId(), file.OpenReadStream(), userName ?? "");
                 // Returns success response with import result message
                 return Ok(new ResponseModel { IsSuccess = true, Message = resultMessage });
             }
@@ -191,7 +199,7 @@ namespace EligibilityPlatform.Controllers
         /// <param name="ids">The list of unique identifiers of the factors to delete.</param>
         /// <returns>An <see cref="IActionResult"/> indicating the result of the operation.</returns>
         /// 
-        [RequireRole("Delete Factor")]
+        [Authorize(Policy = Permissions.Factor.Delete)]
 
         [HttpDelete("multipledelete")]
         public async Task<IActionResult> DeleteMultiple([FromBody] List<int> ids)
@@ -203,7 +211,7 @@ namespace EligibilityPlatform.Controllers
                 return BadRequest(new ResponseModel { IsSuccess = false, Message = "No IDs provided." });
             }
             // Deletes multiple factor records by IDs
-            await _factorService.RemoveMultiple(User.GetEntityId(), ids);
+            await _factorService.RemoveMultiple(User.GetTenantId(), ids);
             // Returns success response for deleted operation
             return Ok(new ResponseModel { IsSuccess = true, Message = GlobalcConstants.Deleted });
         }
@@ -214,13 +222,13 @@ namespace EligibilityPlatform.Controllers
         /// <param name="parameterId">The parameter ID.</param>
         /// <returns>An <see cref="IActionResult"/> containing the value if found; otherwise, not found.</returns>
         /// 
-        [RequireRole("View Factors Screen")]
+        [Authorize(Policy = Permissions.Factor.View)]
 
         [HttpGet("getvaluebyparameterid")]
         public IActionResult GetValueByParams(int parameterId)
         {
             // Retrieves value by parameter ID for current entity
-            var result = _factorService.GetValueByParams(User.GetEntityId(), parameterId);
+            var result = _factorService.GetValueByParams(User.GetTenantId(), parameterId);
             // Checks if result is found
             if (result != null)
             {
@@ -240,13 +248,12 @@ namespace EligibilityPlatform.Controllers
         /// <param name="conditionId">The condition ID.</param>
         /// <returns>An <see cref="IActionResult"/> containing the factors if found; otherwise, not found.</returns>
         /// 
-        [RequireRole("View Factors Screen")]
-
+        [Authorize(Policy = Permissions.Factor.View)]
         [HttpGet("getfactorsbyconditionid")]
         public IActionResult GetFactorsByConditionId(int conditionId)
         {
             // Retrieves factors by condition ID for current entity
-            var result = _factorService.GetFactorByCondition(User.GetEntityId(), conditionId);
+            var result = _factorService.GetFactorByCondition(User.GetTenantId(), conditionId);
             // Checks if result is null
             if (result == null)
             {
@@ -263,13 +270,13 @@ namespace EligibilityPlatform.Controllers
         /// <param name="parameterid">The parameter ID.</param>
         /// <returns>An <see cref="IActionResult"/> containing the factors if found; otherwise, not found.</returns>
         /// 
-        [RequireRole("View Factors Screen")]
+        [Authorize(Policy = Permissions.Factor.View)]
 
         [HttpGet("getfactorsbyparameterid")]
         public IActionResult GetFactorsByParameterId(int parameterid)
         {
             // Retrieves factors by parameter ID for current entity
-            var result = _factorService.GetFactorByparameter(User.GetEntityId(), parameterid);
+            var result = _factorService.GetFactorByparameter(User.GetTenantId(), parameterid);
             // Checks if result is null
             if (result == null)
             {
@@ -288,7 +295,7 @@ namespace EligibilityPlatform.Controllers
         public async Task<IActionResult> DownloadTemplate()
         {
             // Downloads the import template Excel bytes
-            var excelBytes = await _factorService.DownloadTemplate(User.GetEntityId());
+            var excelBytes = await _factorService.DownloadTemplate(User.GetTenantId());
             // Returns the template file as Excel document
             return File(excelBytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Parameter-Template.xlsx");
         }

@@ -1,11 +1,11 @@
-﻿using AutoMapper;
-using EligibilityPlatform.Application.Services.Inteface;
-using EligibilityPlatform.Application.UnitOfWork;
-using EligibilityPlatform.Domain.Entities;
-using EligibilityPlatform.Domain.Models;
+﻿using MapsterMapper;
+using MEligibilityPlatform.Application.Services.Interface;
+using MEligibilityPlatform.Application.UnitOfWork;
+using MEligibilityPlatform.Domain.Entities;
+using MEligibilityPlatform.Domain.Models;
 using Microsoft.EntityFrameworkCore;
 
-namespace EligibilityPlatform.Application.Services
+namespace MEligibilityPlatform.Application.Services
 {
     /// <summary>
     /// Service class for managing API parameters.
@@ -89,10 +89,10 @@ namespace EligibilityPlatform.Application.Services
         /// Retrieves all API parameters from the database.
         /// </summary>
         /// <returns>A list of API parameters.</returns>
-        public List<ApiParametersListModel> GetAll()
+        public List<ApiParametersListModel> GetAll(int tenantId)
         {
             // Retrieves all entities from the repository
-            var result = _uow.ApiParametersRepository.GetAll().ToList();
+            var result = _uow.ApiParametersRepository.GetAllByTenantId(tenantId);
             // Maps entities to list models using AutoMapper
             return _mapper.Map<List<ApiParametersListModel>>(result);
         }

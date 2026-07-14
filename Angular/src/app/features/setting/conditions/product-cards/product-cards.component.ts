@@ -12,7 +12,8 @@ import { DeleteDialogComponent } from '../../../../core/components/delete-dialog
 import { AuthService } from '../../../../core/services/auth/auth.service';
 import { ValidationDialogService } from '../../../../core/services/setting/validation-dialog.service';
 import { ParameterService } from '../../../../core/services/setting/parameter.service';
-import { RolesService } from '../../../../core/services/setting/role.service';
+import { PermissionsService } from '../../../../core/services/setting/permission.service';
+import { TranslateService } from '@ngx-translate/core';
 
 @Component({
   selector: 'app-product-cards',
@@ -23,8 +24,28 @@ import { RolesService } from '../../../../core/services/setting/role.service';
 export class ProductCardsComponent implements OnInit {
   @ViewChild('tableChild') tableChild!: TableComponent;
   eProductCardsListAry: any = [];
-  productCardsColumnsAry = ['Select', 'Stream Card Name', 'Description', 'Exp shown', 'Stream','Created By', 'Updated By', 'Actions'];
-  cardsHeaderAry = ['Stream Card Name', 'Description', 'Exp shown', 'Stream','Created By', 'Updated By'];
+  productCardsColumnsAry = [
+    'Select',
+    'Product Card Name',
+    'Description',
+    'Exp shown',
+    'Product',
+    'Created By',
+    'Created Date',
+    'Updated By',
+    'Updated Date',
+    'Actions'
+  ];
+  cardsHeaderAry = [
+    'Product Card Name',
+    'Description',
+    'Exp shown',
+    'Product',
+    'Created By',
+    'Created Date',
+    'Updated By',
+    'Updated Date'
+  ];
   deleteKeyForMultiple: string = 'eproductCardId';
   formVisible: boolean = false;
   isInsertNewRecord: boolean = false;
@@ -53,7 +74,7 @@ export class ProductCardsComponent implements OnInit {
   isCardsDisabled: boolean = false;
   filteredProductCardsList: any = []
   selectedFile: File | null = null;
-  selectedCard: { name: string; expshown: string; ruleExpshown:string }[] = [];
+  selectedCard: { name: string; expshown: string; ruleExpshown: string }[] = [];
   selectedCardName: string = '';
   combinevalue: string = '';
   sequenceExp: { type: string; value: any }[] = [];
@@ -64,7 +85,7 @@ export class ProductCardsComponent implements OnInit {
   isUploading: boolean = false;
   message: string = "Loading data, please wait...";
   loggedInUser: any = null;
-  createdBy:string = '';
+  createdBy: string = '';
   loading: boolean = false;
   constructor(
     private fb: FormBuilder,
@@ -77,20 +98,21 @@ export class ProductCardsComponent implements OnInit {
     private validationDialogService: ValidationDialogService,
     private dialog: MatDialog,
     private authService: AuthService,
-    private rolesService:RolesService
+    private PermissionsService: PermissionsService,
+    private translate: TranslateService
   ) {
     this.expressionForm = this.fb.group({
       ProductCardName: ['', [Validators.required]],
-      Description: ['', [Validators.required]],
+      Description: [''],
       //MaximumAmount: ['',[Validators.required]],
       Expshown: ['', [Validators.required]],
       Product: ['', [Validators.required]],
-      entityId:['']
+      entityId: ['']
     });
   }
 
-  hasPermission(roleId: number): boolean {
-    return this.rolesService.hasPermission(roleId);
+  hasPermission(permissionId: string): boolean {
+    return this.PermissionsService.hasPermission(permissionId);
   }
 
   sanitizeCode(event: any) {
@@ -114,9 +136,9 @@ export class ProductCardsComponent implements OnInit {
   }
 
   fetchAllProductCards() {
-    this.loading = true;
+    this.isLoading = true;
     this.productsCardService.getProductCardsList().subscribe({
-      next: (response) => {
+      next: (response: any) => {
         if (response.isSuccess) {
           console.log(response.data);
 
@@ -136,11 +158,11 @@ export class ProductCardsComponent implements OnInit {
 
                 this.eProductCardsListAry = sortedData.map(
                   (card: { pcardName: any; pcardDesc: any; expshown: any; expression: any; pcardId: any; productId: number; amount: any; createdBy: any; createdByDateTime: any; updatedBy: any; updatedByDateTime: any; entityId: any }) => ({
-                    "Stream Card Name": card.pcardName,
+                    "Product Card Name": card.pcardName,
                     Description: card.pcardDesc,
                     "Exp shown": card.expshown,
                     eproductCardId: card.pcardId,
-                    Stream: this.productMap.get(card.productId) || 'Unknown',
+                    Product: this.productMap.get(card.productId) || 'Unknown',
                     productId: card.productId,
                     "Created By": card.createdBy,
                     "Created Date": card.createdByDateTime,
@@ -153,26 +175,26 @@ export class ProductCardsComponent implements OnInit {
 
                 // Initialize filtered list with all data
                 this.filteredProductCardsList = [...this.eProductCardsListAry];
-                this.loading = false;
+                this.isLoading = false;
               }
             },
             error: (error) => {
               console.error('Error fetching product information', error);
-              this.loading = false;
+              this.isLoading = false;
             },
           });
         }
       },
       error: (error) => {
         console.error('Error fetching product card list', error);
-        this.loading = false;
+        this.isLoading = false;
       },
     });
   }
 
   fetchCards(): void {
     this.cardsService.getCardsList().subscribe({
-      next: (response) => {
+      next: (response: any) => {
         if (response.isSuccess) {
           this.cards = response.data.map((card: { ecardId: number; ecardName: string; expshown: string }) => ({
             id: card.ecardId,
@@ -191,26 +213,37 @@ export class ProductCardsComponent implements OnInit {
     let expressionWithPIDs = expression;
 
     this.ruleService.getRulesList().subscribe({
-        next: (response) => {
-            const rules = response.data;
+      next: (response) => {
+        const rules = response.data;
 
         console.log(rules)
-  
 
-            rules.forEach((rule: any) => {
-                expressionWithPNames = expressionWithPNames.replaceAll(String(rule.eruleId), rule.expShown);
-                expressionWithPIDs = expressionWithPIDs.replaceAll(String(rule.eruleId), rule.expression);
-            });
 
-            return { expressionWithPIDs, expressionWithPNames };
-        },
-        error: (error) => {
-            this._snackBar.open(error, 'Okay', {
-                horizontalPosition: 'right',
-                verticalPosition: 'top',
-                duration: 3000
-            });
-        }
+        // Create lookup maps for Rule IDs
+        const ruleNameMap: { [id: string]: string } = {};
+        const ruleExpMap: { [id: string]: string } = {};
+
+        rules.forEach((rule: any) => {
+          if (rule.eruleId) {
+            ruleNameMap[rule.eruleId.toString()] = rule.expShown || '';
+            ruleExpMap[rule.eruleId.toString()] = rule.expression || '';
+          }
+        });
+
+        // Use boundary-safe replacement
+        const boundaryRegex = /\b(\d+)\b/g;
+        expressionWithPNames = expressionWithPNames.replace(boundaryRegex, (match: string) => ruleNameMap[match] || match);
+        expressionWithPIDs = expressionWithPIDs.replace(boundaryRegex, (match: string) => ruleExpMap[match] || match);
+
+        return { expressionWithPIDs, expressionWithPNames };
+      },
+      error: (error: any) => {
+        this._snackBar!.open(error, 'Okay', {
+          horizontalPosition: 'right',
+          verticalPosition: 'top',
+          duration: 3000
+        });
+      }
     });
 
     return { expressionWithPIDs, expressionWithPNames };
@@ -222,7 +255,7 @@ export class ProductCardsComponent implements OnInit {
       this.formVisible = true;
       this.createdBy = event.data.createdBy;
       this.expressionForm.patchValue({
-        ProductCardName: event.data["Stream Card Name"],
+        ProductCardName: event.data["Product Card Name"],
         Description: event.data.Description,
         //MaximumAmount: event.data["Maximum Amount"],
         Expshown: event.data["Exp shown"],
@@ -246,8 +279,8 @@ export class ProductCardsComponent implements OnInit {
         if (selectedCardsObject) {
           let logicalOperator = this.sequence.length > 1 ? this.sequence[this.sequence.length - 2].value : '';
           const expressionParts = this.extractRuleNamesNew(selectedCardsObject.expshown);
-  
-          if(expressionParts){
+
+          if (expressionParts) {
             expressionParts.forEach((part: string, index: number) => {
               const selectedRuleObject = this.rules
                 .filter(rule => rule.eruleName === part)
@@ -269,14 +302,14 @@ export class ProductCardsComponent implements OnInit {
               }
             });
           }
-          
-  
+
+
           const exists = this.selectedCard.find(rule => rule.name === this.selectedCardName);
           if (!exists) {
             selectedCardsObject.ruleExpshown = ruleExpshownArray.join(" ");
             this.selectedCard.push(selectedCardsObject);
           }
-  
+
           equivalentExpression = ruleExpshownArray.join(" ");
           if (this.combinevalue) {
             this.combinevalue += ` ${logicalOperator} { ${equivalentExpression} }`;
@@ -313,7 +346,7 @@ export class ProductCardsComponent implements OnInit {
       }
       this.updateExpression();
     } else if (event.action === 'delete') {
-      this.deleteProductCard(event.data.eproductCardId, event.data["Stream Card Name"]);
+      this.deleteProductCard(event.data.eproductCardId, event.data["Product Card Name"]);
     }
     else if (event.action === 'validate') {
 
@@ -352,28 +385,43 @@ export class ProductCardsComponent implements OnInit {
 
           let selectedPCardExpression = event.data.expression;
 
-          eCards.forEach((eCard: any) => {
-            let eCardExpressionWithPNames = eCard.expression;
-
-            rules.forEach((rule: any) => {
-              const ruleWithoutParentheses = rule.expShown.replace(/^\(|\)$/g, '');
-              eCardExpressionWithPNames = eCardExpressionWithPNames.replaceAll(String(rule.eruleId), ruleWithoutParentheses);
-            });
-
-            selectedPCardExpression = selectedPCardExpression.replaceAll(eCard.ecardId, eCardExpressionWithPNames);
+          // Create lookup maps
+          const ruleMap: { [id: string]: string } = {};
+          rules.forEach((rule: any) => {
+            if (rule.eruleId && rule.expShown) {
+              ruleMap[rule.eruleId.toString()] = rule.expShown.replace(/^\(|\)$/g, '');
+            }
           });
 
-          this.validationDialogService.openValidationDialog({
+          const cardMap: { [id: string]: string } = {};
+          eCards.forEach((eCard: any) => {
+            if (eCard.ecardId && eCard.expression) {
+              // First expand rules inside the card expression itself
+              let expandedECard = eCard.expression.replace(/\b(\d+)\b/g, (match: string) => ruleMap[match] || match);
+              cardMap[eCard.ecardId.toString()] = expandedECard;
+            }
+          });
+
+          // Finally expand card IDs in the PCard expression
+          selectedPCardExpression = selectedPCardExpression.replace(/\b(\d+)\b/g, (match: string) => cardMap[match] || match);
+
+          // Filter parameters to only show those that appear in the expanded expression
+          const filteredParameters = parameters.filter((param: any) => {
+            const paramNameRegex = new RegExp(`\\b${param.parameterName}\\b`, 'i');
+            return paramNameRegex.test(selectedPCardExpression);
+          });
+
+          this.validationDialogService!.openValidationDialog({
             actionType: 'exits',
             expshown: selectedPCardExpression,
             expression: '',
-            parameters: parameters,
+            parameters: filteredParameters,
             validationType: 'PCard',
             valideeId: event.data.eproductCardId
           });
 
         } catch (error: any) {
-          this._snackBar.open(error, 'Okay', {
+          this._snackBar!.open(error, 'Okay', {
             horizontalPosition: 'right',
             verticalPosition: 'top',
             duration: 3000
@@ -452,6 +500,11 @@ export class ProductCardsComponent implements OnInit {
     this.authService.currentUser$.subscribe((user) => {
       this.loggedInUser = user;
     });
+    const expshownValue = (this.expressionForm.value.Expshown || '').toString();
+    if (!this.isParenthesesBalanced(expshownValue)) {
+      this._snackBar.open('Expression is invalid: unbalanced parentheses.', 'Close', { duration: 3000 });
+      return;
+    }
     if (this.expressionForm.valid) {
       this.sequenceExp = this.sequence.map(item => {
         if (item.type === "cards") {
@@ -467,7 +520,7 @@ export class ProductCardsComponent implements OnInit {
         pcardId: this.isInsertNewRecord ? 0 : this.updatedIndexId,
         pcardName: this.expressionForm.value.ProductCardName,
         pcardDesc: this.expressionForm.value.Description,
-        amount : this.expressionForm.value.MaximumAmount,
+        amount: this.expressionForm.value.MaximumAmount,
         expression: expressionExp,
         entityId: null,
         productId: +this.expressionForm.get('Product')?.value || 0,
@@ -483,6 +536,21 @@ export class ProductCardsComponent implements OnInit {
     } else {
       this.expressionForm.markAllAsTouched();
     }
+  }
+
+  private isParenthesesBalanced(expression: string): boolean {
+    let depth = 0;
+    for (const ch of expression) {
+      if (ch === '(') {
+        depth++;
+      } else if (ch === ')') {
+        depth--;
+        if (depth < 0) {
+          return false;
+        }
+      }
+    }
+    return depth === 0;
   }
 
   validateValueInput(event: KeyboardEvent | ClipboardEvent): void {
@@ -687,21 +755,21 @@ export class ProductCardsComponent implements OnInit {
       this.sequence.pop();
       this.updateExpression();
       if (removedItem.type === 'cards') {
-          this.selectedCard = this.selectedCard.filter(rule => rule.name !== removedItem.value);
-          let newEquivalentExpression = "";
-          this.selectedCard.forEach((card, index) => {
-            const ruleExpshownArray = this.extractRuleNames(card.expshown)
-              .map(part => part === 'And' || part === 'Or' ? part : this.rules.find(rule => rule.eruleName === part)?.expShown || part);
+        this.selectedCard = this.selectedCard.filter(rule => rule.name !== removedItem.value);
+        let newEquivalentExpression = "";
+        this.selectedCard.forEach((card, index) => {
+          const ruleExpshownArray = this.extractRuleNames(card.expshown)
+            .map(part => part === 'And' || part === 'Or' ? part : this.rules.find(rule => rule.eruleName === part)?.expShown || part);
 
-            if (index > 0) {
-              newEquivalentExpression += ` And { ${ruleExpshownArray.join(' ')} }`;
-            } else {
-              newEquivalentExpression = `{ ${ruleExpshownArray.join(' ')} }`;
-            }
-          });
+          if (index > 0) {
+            newEquivalentExpression += ` And { ${ruleExpshownArray.join(' ')} }`;
+          } else {
+            newEquivalentExpression = `{ ${ruleExpshownArray.join(' ')} }`;
+          }
+        });
 
-          // Update combinevalue
-          this.combinevalue = newEquivalentExpression.trim();
+        // Update combinevalue
+        this.combinevalue = newEquivalentExpression.trim();
       }
 
 
@@ -733,19 +801,19 @@ export class ProductCardsComponent implements OnInit {
   }
 
   addNewProductCard(payload: any) {
-    payload.createdBy = this.loggedInUser.user.userName;
-    payload.updatedBy = this.loggedInUser.user.userName;
+    // payload.createdBy = this.loggedInUser.user.userName;
+    // payload.updatedBy = this.loggedInUser.user.userName;
     this.productsCardService.addProductCard(payload).subscribe({
       next: (response) => {
         this._snackBar.open(response.message, 'Okay', {
           horizontalPosition: 'right',
           verticalPosition: 'top', duration: 3000
         });
-        if (response.isSuccess) { 
-        this.fetchAllProductCards();
-        this.toggleFormVisibility();
-        this.formVisible = false;
-      }
+        if (response.isSuccess) {
+          this.fetchAllProductCards();
+          this.toggleFormVisibility();
+          this.formVisible = false;
+        }
       },
       error: (error) => {
         this._snackBar.open(error, 'Okay', {
@@ -757,8 +825,8 @@ export class ProductCardsComponent implements OnInit {
   }
 
   updateProductCard(payload: any) {
-   
-    payload.updatedBy = this.loggedInUser.user.userName;
+
+    // payload.updatedBy = this.loggedInUser.user.userName;
     this.productsCardService.updateProductCard(payload).subscribe({
       next: (response) => {
         this._snackBar.open(response.message, 'Okay', {
@@ -770,7 +838,7 @@ export class ProductCardsComponent implements OnInit {
           this.formVisible = false;
         }
       },
-      error: (error) => {
+      error: (error: any) => {
         this._snackBar.open(error, 'Okay', {
           horizontalPosition: 'right',
           verticalPosition: 'top', duration: 3000
@@ -779,29 +847,48 @@ export class ProductCardsComponent implements OnInit {
     })
   }
 
-  deleteProductCard(productCardId: number,productCard:string) {
-    const confirmDelete = window.confirm(
-      `Are you sure you want to delete the Stream Card: "${productCard}"?`
-    );
-    if (confirmDelete) {
-      this.productsCardService.deleteProductCard(productCardId).subscribe({
-        next: (response) => {
-          this._snackBar.open(response.message, 'Okay', {
-            horizontalPosition: 'right',
-            verticalPosition: 'top', duration: 3000
-          });
-          this.formVisible = false;
+  deleteProductCard(productCardId: number, productCard: string) {
 
-          this.fetchAllProductCards();
-        },
-        error: (error) => {
-          this._snackBar.open(error, 'Okay', {
+    const dialogRef = this.dialog.open(DeleteDialogComponent, {
+      data: {
+        title: this.translate.instant('Confirm'),
+        message: this.translate.instant('Are you sure you want to delete the Product Card: "{{name}}"?', { name: productCard })
+      }
+    });
+
+    dialogRef.afterClosed().subscribe(result => {
+
+      if (!result?.delete) return;
+
+      this.productsCardService.deleteProductCard(productCardId).subscribe({
+        next: (response: any) => {
+
+          this._snackBar!.open(response.message, 'Okay', {
             horizontalPosition: 'right',
-            verticalPosition: 'top', duration: 3000
+            verticalPosition: 'top',
+            duration: 3000
           });
+
+          if (response.isSuccess) {
+            this.formVisible = false;
+            this.fetchAllProductCards();
+          }
+
+        },
+        error: (error: any) => {
+          this._snackBar.open(
+            error?.error?.message || error.message || 'Something went wrong.',
+            'Okay',
+            {
+              horizontalPosition: 'right',
+              verticalPosition: 'top',
+              duration: 3000
+            }
+          );
         }
-      })
-    }
+      });
+
+    });
   }
 
   deleteCheckedMultipleCards() {
@@ -815,14 +902,14 @@ export class ProductCardsComponent implements OnInit {
     dialogRef.afterClosed().subscribe(result => {
       if (result?.delete) {
         this.productsCardService.deleteMultipleProductCard([...listOfSelectedIds]).subscribe({
-          next: (response) => {
+          next: (response: any) => {
             this._snackBar.open(response.message, 'Okay', {
               horizontalPosition: 'right',
               verticalPosition: 'top', duration: 3000
             });
             this.fetchAllProductCards();
           },
-          error: (error) => {
+          error: (error: any) => {
             this._snackBar.open(error, 'Okay', {
               horizontalPosition: 'right',
               verticalPosition: 'top',
@@ -836,19 +923,21 @@ export class ProductCardsComponent implements OnInit {
 
   exportPCards() {
     let listOfSelectedIds = new Set(this.tableChild.selectedRowsItem)
-    this.productsCardService.exportPCards([...listOfSelectedIds]).subscribe({
+    const selectedIds = [...listOfSelectedIds];
+    const searchTerm = selectedIds.length === 0 ? (this.searchTerm || '').trim() : '';
+    this.productsCardService.exportPCards(selectedIds, searchTerm).subscribe({
       next: (response: Blob) => {
         console.log('Blob resp: ', response);
         const url = window.URL.createObjectURL(response);
         const anchor = document.createElement('a');
         anchor.href = url;
-        anchor.download = 'StreamCards.xlsx';
+        anchor.download = 'ProductCards.xlsx';
         document.body.appendChild(anchor);
         anchor.click();
         document.body.removeChild(anchor);
         window.URL.revokeObjectURL(url);
       },
-      error: (error) => {
+      error: (error: any) => {
         this._snackBar.open(error.message, 'Okay', {
           horizontalPosition: 'right',
           verticalPosition: 'top',
@@ -887,7 +976,7 @@ export class ProductCardsComponent implements OnInit {
 
   downloadTemplate() {
     this.isDownloading = true;
-      this.message = "Please wait, template is downloading...";
+    this.message = "Please wait, template is downloading...";
     this.productsCardService.downloadTemplate().subscribe((response) => {
       this.isDownloading = false;
       const blob = new Blob([response], {
@@ -896,10 +985,10 @@ export class ProductCardsComponent implements OnInit {
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = 'StreamCards-Template.xlsm'; // Filename for the download
+      a.download = 'ProductCards-Template.xlsm'; // Filename for the download
       a.click();
       window.URL.revokeObjectURL(url);
-      this._snackBar.open('Stream Cards Template Download Successfully.', 'Okay', {
+      this._snackBar.open('Product Cards Template Download Successfully.', 'Okay', {
         duration: 2000,
         horizontalPosition: 'right',
         verticalPosition: 'top',
@@ -909,6 +998,7 @@ export class ProductCardsComponent implements OnInit {
 
   onFileSelected(event: any): void {
     this.selectedFile = event.target.files[0];
+    event.target.value = '';
     if (this.selectedFile) {
       this.importPCard(this.selectedFile);
     } else {
@@ -921,13 +1011,13 @@ export class ProductCardsComponent implements OnInit {
   }
 
   importPCard(selectedFile: File) {
-    this.authService.currentUser$.subscribe((user) => {
-      this.loggedInUser = user;
-  });
-    this.createdBy = this.loggedInUser.user.userName;
+    //   this.authService.currentUser$.subscribe((user) => {
+    //     this.loggedInUser = user;
+    // });
+    // this.createdBy = this.loggedInUser.user.userName;
     this.isUploading = true;
     this.message = "Uploading file, please wait...";
-    this.productsCardService.importPCard(selectedFile,this.createdBy).subscribe({
+    this.productsCardService.importPCard(selectedFile).subscribe({
       next: (response) => {
         this.isUploading = false;
         this.fetchAllProductCards();
@@ -938,7 +1028,7 @@ export class ProductCardsComponent implements OnInit {
           verticalPosition: 'top',
         });
       },
-      error: (error) => {
+      error: (error: any) => {
         this.isUploading = false;
         this._snackBar.open(error.message, 'Okay', {
           duration: 4000,
@@ -950,7 +1040,7 @@ export class ProductCardsComponent implements OnInit {
   }
 
   openValidatorDialog(expshown: any) {
-    
+
     this.sequenceExp = this.sequence.map(item => {
       if (item.type === "cards") {
         let matchedParam = this.cards.find(p => p.name === item.value);
@@ -964,70 +1054,87 @@ export class ProductCardsComponent implements OnInit {
 
     const getCardsList = () => {
       return new Promise((resolve, reject) => {
-        this.cardsService.getCardsList().subscribe({
-          next: (response) => resolve(response.data),
-          error: (error) => reject(error)
+        this.cardsService!.getCardsList().subscribe({
+          next: (response: any) => resolve(response.data),
+          error: (error: any) => reject(error)
         });
       });
     };
-  
+
     const getRulesList = () => {
       return new Promise((resolve, reject) => {
-        this.ruleService.getRulesList().subscribe({
-          next: (response) => resolve(response.data),
-          error: (error) => reject(error)
+        this.ruleService!.getRulesList().subscribe({
+          next: (response: any) => resolve(response.data),
+          error: (error: any) => reject(error)
         });
       });
     };
-  
+
     const getParameters = () => {
       return new Promise((resolve, reject) => {
-        this.parameterService.getParameters().subscribe({
-          next: (response) => resolve(response.data),
-          error: (error) => reject(error)
-   });
+        this.parameterService!.getParameters().subscribe({
+          next: (response: any) => resolve(response.data),
+          error: (error: any) => reject(error)
+        });
       });
     };
-  
+
     const processValidation = async () => {
       try {
         const eCards: any = await getCardsList();
         const rules: any = await getRulesList();
         const parameters: any = await getParameters();
-  
-        let selectedPCardExpression = expressionExp;
-  
-        eCards.forEach((eCard: any) => {
-          let eCardExpressionWithPNames = eCard.expression;
-          rules.forEach((rule: any) => {
-            if (rule.expShown != null) {
-              const ruleWithoutParentheses = rule.expShown.replace(/^\(|\)$/g, '');
-              eCardExpressionWithPNames = eCardExpressionWithPNames.replaceAll(String(rule.eruleId), ruleWithoutParentheses);
-            }
-});
 
-          selectedPCardExpression = selectedPCardExpression.replaceAll(eCard.ecardId, eCardExpressionWithPNames);
+        let selectedPCardExpression = expressionExp;
+
+        // Create lookup maps
+        const ruleMap: { [id: string]: string } = {};
+        rules.forEach((rule: any) => {
+          if (rule.eruleId && rule.expShown) {
+            ruleMap[rule.eruleId.toString()] = rule.expShown.replace(/^\(|\)$/g, '');
+          }
         });
-  
-        this.validationDialogService.openValidationDialog({
-          actionType:'form',
+
+        const cardMap: { [id: string]: string } = {};
+        eCards.forEach((eCard: any) => {
+          if (eCard.ecardId && eCard.expression) {
+            // First expand rules inside the card expression itself
+            let expandedECard = eCard.expression.replace(/\b(\d+)\b/g, (match: string) => ruleMap[match] || match);
+            cardMap[eCard.ecardId.toString()] = expandedECard;
+          }
+        });
+
+        // Finally expand card IDs in the PCard expression
+        selectedPCardExpression = selectedPCardExpression.replace(/\b(\d+)\b/g, (match: string) => cardMap[match] || match);
+
+        // Filter parameters to only show those that appear in the expanded expression
+        const filteredParameters = parameters.filter((param: any) => {
+          const paramNameRegex = new RegExp(`\\b${param.parameterName}\\b`, 'i');
+          return paramNameRegex.test(selectedPCardExpression);
+        });
+
+        this.validationDialogService!.openValidationDialog({
+          actionType: 'form',
           expshown: selectedPCardExpression,
           expression: expressionExp,
-          parameters: parameters,
+          parameters: filteredParameters,
           validationType: 'PCard',
           valideeId: 0
         });
-  
+
       } catch (error: any) {
-          this._snackBar.open(error, 'Okay', {
-            horizontalPosition: 'right',
-            verticalPosition: 'top',
-            duration: 3000
-          });
-        }
-      };
-  
-        processValidation();
+        this._snackBar!.open(error, 'Okay', {
+          horizontalPosition: 'right',
+          verticalPosition: 'top',
+          duration: 3000
+        });
+      }
+    };
+
+    processValidation();
   }
 
 }
+
+
+

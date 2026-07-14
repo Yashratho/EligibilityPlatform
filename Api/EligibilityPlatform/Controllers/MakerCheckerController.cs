@@ -1,11 +1,11 @@
-﻿using EligibilityPlatform.Application.Attributes;
-using EligibilityPlatform.Application.Services.Inteface;
-using EligibilityPlatform.Domain.Enums;
-using EligibilityPlatform.Domain.Models;
+﻿using MEligibilityPlatform.Application.Constants;
+using MEligibilityPlatform.Application.Services.Interface;
+using MEligibilityPlatform.Domain.Enums;
+using MEligibilityPlatform.Domain.Models;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
-namespace EligibilityPlatform.Controllers
+namespace MEligibilityPlatform.Controllers
 {
     /// <summary>
     /// API controller for managing maker checker operations.
@@ -26,13 +26,13 @@ namespace EligibilityPlatform.Controllers
         /// </summary>
         /// <returns>An <see cref="IActionResult"/> containing all maker checker records.</returns>
         /// 
-        [RequireRole("View Checker Screen")]
-
+        [Authorize(Policy = Permissions.MakerChecker.View)]
         [HttpGet("getall")]
         public IActionResult GetAll()
         {
+            var tenantId = User.GetTenantId();
             // Retrieves all maker checker records
-            var data = _makerChecker.GetAll();
+            var data = _makerChecker.GetAll(tenantId);
             // Returns success response with the retrieved data
             return Ok(new ResponseModel { IsSuccess = true, Data = data, Message = GlobalcConstants.Success });
         }
@@ -43,7 +43,7 @@ namespace EligibilityPlatform.Controllers
         /// <param name="id">The unique identifier of the maker checker record.</param>
         /// <returns>An <see cref="IActionResult"/> containing the record if found; otherwise, not found.</returns>
         /// 
-        [RequireRole("View Checker Screen")]
+        [Authorize(Policy = Permissions.MakerChecker.View)]
 
         [HttpGet("{id}")]
         public IActionResult GetById(int id)
@@ -68,11 +68,13 @@ namespace EligibilityPlatform.Controllers
         /// </summary>
         /// <param name="model">The maker checker model to add.</param>
         /// <returns>An <see cref="IActionResult"/> indicating the result of the operation.</returns>
+        [Authorize(Policy = Permissions.MakerChecker.Create)]
         [HttpPost]
         public async Task<IActionResult> Post(MakerCheckerAddUpdateModel model)
         {
-
-            var userName = User.Identity!.Name;
+            var tenantId = User.GetTenantId();
+            model.TenantId = tenantId;
+            var userName = User.GetUserName();
             model.MakerName = userName;
             var userId = User.GetUserId();
             model.MakerId = userId;
@@ -95,11 +97,14 @@ namespace EligibilityPlatform.Controllers
         /// <param name="model">The maker checker model to update.</param>
         /// <returns>An <see cref="IActionResult"/> indicating the result of the operation.</returns>
         /// 
-        [RequireRole("Edit Maker-Checker")]
+        [Authorize(Policy = Permissions.MakerChecker.Edit)]
 
         [HttpPut]
         public async Task<IActionResult> Put(MakerCheckerModel model)
         {
+            var tenantId = User.GetTenantId();
+            model.TenantId = tenantId;
+
             // Validates the model state
             if (!ModelState.IsValid)
             {
@@ -108,7 +113,7 @@ namespace EligibilityPlatform.Controllers
             }
 
             // Updates the existing maker checker record
-            await _makerChecker.Update(User.GetEntityId(), model);
+            await _makerChecker.Update(User.GetTenantId(), model);
             // Returns success response for updated operation
             return Ok(new ResponseModel { IsSuccess = true, Message = GlobalcConstants.Updated });
         }
@@ -118,6 +123,7 @@ namespace EligibilityPlatform.Controllers
         /// </summary>
         /// <param name="id">The unique identifier of the maker checker record to delete.</param>
         /// <returns>An <see cref="IActionResult"/> indicating the result of the operation.</returns>
+        [Authorize(Policy = Permissions.MakerChecker.Delete)]
         [HttpDelete]
         public async Task<IActionResult> Delete(int id)
         {
@@ -135,8 +141,7 @@ namespace EligibilityPlatform.Controllers
         /// <param name="Comment">An optional comment for the status update.</param>
         /// <returns>An <see cref="IActionResult"/> indicating the result of the operation.</returns>
         /// 
-        [RequireRole("Edit Maker-Checker")]
-
+        [Authorize(Policy = Permissions.MakerChecker.Edit)]
         [HttpPut("statusupdate")]
         public async Task<IActionResult> StatusUpdate(int id, string statusName, string? Comment)
         {
@@ -158,7 +163,7 @@ namespace EligibilityPlatform.Controllers
             // Sets the optional comment
             result.Comment = Comment;
             // Updates the maker checker record
-            await _makerChecker.Update(User.GetEntityId(), result);
+            await _makerChecker.Update(User.GetTenantId(), result);
 
             // Returns success response for status update
             return Ok(new ResponseModel { IsSuccess = true, Message = GlobalcConstants.Success });
@@ -168,6 +173,7 @@ namespace EligibilityPlatform.Controllers
         /// Retrieves all maker checker statuses.
         /// </summary>
         /// <returns>An <see cref="IActionResult"/> containing all maker checker statuses.</returns>
+        [Authorize(Policy = Permissions.MakerChecker.View)]
         [HttpGet("getmakercheckerstatuses")]
         public IActionResult GetMakerCheckerStatuses()
         {

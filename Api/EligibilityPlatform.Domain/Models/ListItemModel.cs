@@ -1,7 +1,7 @@
 ﻿using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Serialization;
 
-namespace EligibilityPlatform.Domain.Models
+namespace MEligibilityPlatform.Domain.Models
 {
     public class ListItemModel
     {
@@ -20,6 +20,8 @@ namespace EligibilityPlatform.Domain.Models
         public string? CreatedBy { get; set; }
         public DateTime CreatedByDateTime { get; set; }
         public string? UpdatedBy { get; set; }
+        public int TenantId { get; set; }
+
         public bool IsImport { get; set; }
     }
     public class ListItemCreateUpdateModel
@@ -46,6 +48,9 @@ namespace EligibilityPlatform.Domain.Models
         [JsonIgnore]
 
         public string? UpdatedBy { get; set; }
+
+        [JsonIgnore]
+        public int TenantId { get; set; }
         public bool IsImport { get; set; }
     }
     public class ListItemModelDescription
@@ -56,6 +61,7 @@ namespace EligibilityPlatform.Domain.Models
 
         public int? ListId { get; set; }
         public required string ListName { get; set; }
+        public string? Code { get; set; }
 
     }
 }

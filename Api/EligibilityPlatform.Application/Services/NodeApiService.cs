@@ -1,11 +1,11 @@
-﻿using AutoMapper;
-using EligibilityPlatform.Application.Services.Inteface;
-using EligibilityPlatform.Application.UnitOfWork;
-using EligibilityPlatform.Domain.Entities;
-using EligibilityPlatform.Domain.Models;
+﻿using MapsterMapper;
+using MEligibilityPlatform.Application.Services.Interface;
+using MEligibilityPlatform.Application.UnitOfWork;
+using MEligibilityPlatform.Domain.Entities;
+using MEligibilityPlatform.Domain.Models;
 using Microsoft.EntityFrameworkCore;
 
-namespace EligibilityPlatform.Application.Services
+namespace MEligibilityPlatform.Application.Services
 {
     /// <summary>
     /// Service class for managing NodeApi entities.
@@ -100,11 +100,11 @@ namespace EligibilityPlatform.Application.Services
         /// Gets all NodeApi records.
         /// </summary>
         /// <returns>A list of NodeApiListModel representing all NodeApi records.</returns>
-        public List<NodeApiListModel> GetAll()
+        public List<NodeApiListModel> GetAll(int tenantId)
         {
             // Retrieves all NodeApi entities and *executes* the query immediately.
             var nodesApiList = _uow.NodeApiRepository
-                                   .GetAll()
+                                   .GetAllByTenantId(tenantId)
                                    .ToList();
 
             return _mapper.Map<List<NodeApiListModel>>(nodesApiList);
@@ -115,10 +115,10 @@ namespace EligibilityPlatform.Application.Services
         /// </summary>
         /// <param name="id">The ID of the NodeApi record to retrieve.</param>
         /// <returns>The NodeApiListModel for the specified ID.</returns>
-        public NodeApiListModel GetById(int id)
+        public NodeApiListModel GetById(int id, int tenantId)
         {
             // Retrieves the specific NodeApi entity by ID
-            var nodes = _uow.NodeApiRepository.GetById(id);
+            var nodes = _uow.NodeApiRepository.Query().Where(n => n.TenantId == tenantId && n.Apiid == id);
             // Maps the entity to NodeApiListModel object
             return _mapper.Map<NodeApiListModel>(nodes);
         }
@@ -148,7 +148,7 @@ namespace EligibilityPlatform.Application.Services
         {
             // Queries for the first NodeApi entity matching the node ID
             var nodeApi = _uow.NodeApiRepository.Query()
-                            .FirstOrDefault(x => x.NodeId == nodeId);
+                            .FirstOrDefault(x => x.NodeId == nodeId) ?? throw new Exception($"NodeApi with NodeId {nodeId} not found"); ;
 
             // Maps the entity to NodeApiListModel object
             return _mapper.Map<NodeApiListModel>(nodeApi);

@@ -12,7 +12,7 @@ import { ParameterService } from "../../../../../core/services/setting/parameter
 import { ValidationDialogService } from "../../../../../core/services/setting/validation-dialog.service";
 import { MatDialog } from "@angular/material/dialog";
 import { UtilityService } from "../../../../../core/services/utility/utils";
-import { RolesService } from "../../../../../core/services/setting/role.service";
+import { PermissionsService } from "../../../../../core/services/setting/permission.service";
 import { ExceptionManagementService } from "../../../../../core/services/setting/exception-management.service";
 import { MatCheckboxChange } from "@angular/material/checkbox";
 import { DeleteDialogComponent } from "../../../../../core/components/delete-dialog/delete-dialog.component";
@@ -44,7 +44,7 @@ export class ExceptionParameterFormComponent {
   @ViewChild('logicalOperatorSelect') logicalOperatorSelect: any;
   @ViewChild('closeParenthesisSelect') closeParenthesisSelect: any;
   eRulesListAry: any = [];
-  rulesColumnsAry = ['select', 'Name', 'Description', 'Expression','createdBy','updatedBy', 'Actions']
+  rulesColumnsAry = ['select', 'Name', 'Description', 'Expression', 'createdBy', 'createdDate', 'updatedBy', 'updatedDate', 'Actions']
   deleteKeyForMultiple: string = '';
   formVisible: boolean = false;
   isInsertNewRecord: boolean = false;
@@ -90,7 +90,7 @@ export class ExceptionParameterFormComponent {
   isUploading: boolean = false;
   message: string = "Loading data, please wait...";
   loggedInUser: any = null;
-  createdBy:string = '';
+  createdBy: string = '';
   eruleId: number = 0;
   // exceptions: any[] = [];
   parentRules: any[] = [];
@@ -107,7 +107,7 @@ export class ExceptionParameterFormComponent {
   //  { exceptionID: 31, exceptionName: "Age Exception" }
   //];
 
-  
+
   constructor(
     private fb: FormBuilder,
     private ruleService: RulesService,
@@ -117,10 +117,10 @@ export class ExceptionParameterFormComponent {
     private validationDialogService: ValidationDialogService,
     private dialog: MatDialog,
     private utilityService: UtilityService,
-    private rolesService:RolesService,
+    private PermissionsService: PermissionsService,
     private exceptionsService: ExceptionManagementService
   ) {
-    
+
   }
 
   ngOnInit(): void {
@@ -133,7 +133,7 @@ export class ExceptionParameterFormComponent {
     // this.fetchAllExceptions();
     this.fetchConditions();
 
-    this.expressionForm = this.fb.group  ({
+    this.expressionForm = this.fb.group({
       name: ['', [Validators.required]],
       factorName: [''],
       description: ['', [Validators.required]],
@@ -167,8 +167,8 @@ export class ExceptionParameterFormComponent {
     });
   }
 
-  hasPermission(roleId: number): boolean {
-    return this.rolesService.hasPermission(roleId);
+  hasPermission(permissionId: string): boolean {
+    return this.PermissionsService.hasPermission(permissionId);
   }
 
   isRangeOperator(): boolean {
@@ -199,25 +199,6 @@ export class ExceptionParameterFormComponent {
     }
 
     return matchedIds;
-  }
-
-  toggleColumn(column: string, afterColumn: string) {
-    const index = this.rulesColumnsAry.indexOf(column);
-    
-    if (index > -1) {
-      // Remove column if already visible
-      this.rulesColumnsAry.splice(index, 1);
-    } else {
-      // Find the index of the afterColumn and insert right after it
-      const afterIndex = this.rulesColumnsAry.indexOf(afterColumn);
-      if (afterIndex !== -1) {
-        this.rulesColumnsAry.splice(afterIndex + 1, 0, column);
-      } else {
-        this.rulesColumnsAry.push(column); // Default push if not found
-      }
-    }
-    
-    this.rulesColumnsAry = [...this.rulesColumnsAry]; // Ensure reactivity
   }
 
   fetchConditions(): void {
@@ -406,13 +387,17 @@ export class ExceptionParameterFormComponent {
   }
 
   fetchAllExceptions() {
+    this.isLoading = true;
+
     this.exceptionsService.getExceptionList().subscribe({
       next: (response) => {
         if (response.isSuccess) {
-        //  this.exceptions = response.data.map((exc: any) => ({...exc, exceptionID: Number(exc.exceptionID)}));
+          //  this.exceptions = response.data.map((exc: any) => ({...exc, exceptionID: Number(exc.exceptionID)}));
+          this.isLoading = false;
         }
       }, error: (error) => {
         console.log("rules :", error)
+        this.isLoading = false;
       }
     })
   }
@@ -507,9 +492,9 @@ export class ExceptionParameterFormComponent {
     });
   }
 
-  applyFilter(event: Event): void {
-    const filterValue = (event.target as HTMLInputElement).value.trim().toLowerCase();
-    this.dataSource.filter = filterValue;
+  applyFilter(event: Event | string): void {
+    const filterValue = typeof event === 'string' ? event : (event.target as HTMLInputElement).value;
+    this.dataSource.filter = filterValue.trim().toLowerCase();
     if (this.dataSource.paginator) {
       this.dataSource.paginator.firstPage();
     }
@@ -528,7 +513,7 @@ export class ExceptionParameterFormComponent {
       exceptionId: event.exceptionId,
       parentRuleId: event.parentEruleId
     })
-    
+
     this.eruleId = event.eruleId;
     this.createdBy = event.createdBy;
     this.updatedIndexId = event.eruleId;
@@ -1076,7 +1061,7 @@ export class ExceptionParameterFormComponent {
 
   downloadTemplate() {
     this.isDownloading = true;
-      this.message = "Please wait, template is downloading...";
+    this.message = "Please wait, template is downloading...";
     this.ruleService.downloadTemplate().subscribe((response) => {
       this.isDownloading = false;
       const blob = new Blob([response], {
@@ -1098,6 +1083,7 @@ export class ExceptionParameterFormComponent {
 
   onFileSelected(event: any): void {
     this.selectedFile = event.target.files[0];
+    event.target.value = '';
     if (this.selectedFile) {
       this.importRules(this.selectedFile);
     } else {
@@ -1112,11 +1098,11 @@ export class ExceptionParameterFormComponent {
   importRules(selectedFile: File) {
     this.authService.currentUser$.subscribe((user) => {
       this.loggedInUser = user;
-  });
+    });
     this.createdBy = this.loggedInUser.user.userName;
     this.isUploading = true;
     this.message = "Uploading file, please wait...";
-    this.ruleService.importRule(selectedFile,this.createdBy).subscribe({
+    this.ruleService.importRule(selectedFile).subscribe({
       next: (response) => {
         this.isUploading = false;
         this.deleteKeyForMultiple = 'eruleId';
@@ -1170,7 +1156,8 @@ export class ExceptionParameterFormComponent {
 
   exportRules() {
     const selectedIds = Array.from(this.selection).map(row => row.eruleId);
-    this.ruleService.exportRules(selectedIds).subscribe({
+    const searchTerm = selectedIds.length === 0 ? (this.searchTerm || '').trim() : '';
+    this.ruleService.exportRules(selectedIds, searchTerm).subscribe({
       next: (response: Blob) => {
         console.log('Blob resp: ', response);
         const url = window.URL.createObjectURL(response);
@@ -1202,23 +1189,23 @@ export class ExceptionParameterFormComponent {
     let expressionWithPIDs = eCardExpression;
 
     this.ruleService.getRulesList().subscribe({
-        next: (response) => {
-            const rules = response.data;
-            
-            rules.forEach((rule: any) => {
-                expressionWithPNames = expressionWithPNames.replaceAll(String(rule.eruleId), rule.expShown);
-                expressionWithPIDs = expressionWithPIDs.replaceAll(String(rule.eruleId), rule.expression);
-            });
+      next: (response) => {
+        const rules = response.data;
 
-            return { expressionWithPIDs, expressionWithPNames };
-        },
-        error: (error) => {
-            this._snackBar.open(error, 'Okay', {
-                horizontalPosition: 'right',
-                verticalPosition: 'top',
-                duration: 3000
-            });
-        }
+        rules.forEach((rule: any) => {
+          expressionWithPNames = expressionWithPNames.replaceAll(String(rule.eruleId), rule.expShown);
+          expressionWithPIDs = expressionWithPIDs.replaceAll(String(rule.eruleId), rule.expression);
+        });
+
+        return { expressionWithPIDs, expressionWithPNames };
+      },
+      error: (error) => {
+        this._snackBar.open(error, 'Okay', {
+          horizontalPosition: 'right',
+          verticalPosition: 'top',
+          duration: 3000
+        });
+      }
     });
 
     return { expressionWithPIDs, expressionWithPNames };
@@ -1284,7 +1271,7 @@ export class ExceptionParameterFormComponent {
     });
     const expressionExp = this.sequenceExp.map(item => item.value).join(" ");
 
-    if(!this.isInsertNewRecord){
+    if (!this.isInsertNewRecord) {
       expshown = this.expressionForm.value.expshown;
     }
     this.parameterService.getParameters().subscribe({
@@ -1307,3 +1294,6 @@ export class ExceptionParameterFormComponent {
     })
   }
 }
+
+
+

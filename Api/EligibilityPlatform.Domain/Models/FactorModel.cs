@@ -1,7 +1,7 @@
 ﻿using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Serialization;
 
-namespace EligibilityPlatform.Domain.Models
+namespace MEligibilityPlatform.Domain.Models
 {
     public class FactorModel
     {
@@ -25,12 +25,12 @@ namespace EligibilityPlatform.Domain.Models
         public string? Value2 { get; set; }
 
         [Range(1, int.MaxValue, ErrorMessage = "ParameterId must be greater than 0.")]
-        public int? ParameterId { get; set; }
+        public int ParameterId { get; set; }
         [Range(1, int.MaxValue, ErrorMessage = "ConditionId must be greater than 0.")]
         public int? ConditionId { get; set; }
 
         [JsonIgnore]
-        public int EntityId { get; set; }
+        public int TenantId { get; set; }
 
     }
     public class FactorListModel : FactorModel
@@ -65,7 +65,7 @@ namespace EligibilityPlatform.Domain.Models
 
         public int? ConditionId { get; set; }
 
-        public int EntityId { get; set; }
+        public int TenantId { get; set; }
 
         public string? EntityName { get; set; }
         public int? ParameterId { get; set; }

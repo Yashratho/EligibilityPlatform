@@ -1,11 +1,11 @@
-﻿using AutoMapper;
-using EligibilityPlatform.Application.Services.Inteface;
-using EligibilityPlatform.Application.UnitOfWork;
-using EligibilityPlatform.Domain.Entities;
-using EligibilityPlatform.Domain.Models;
+﻿using MapsterMapper;
+using MEligibilityPlatform.Application.Services.Interface;
+using MEligibilityPlatform.Application.UnitOfWork;
+using MEligibilityPlatform.Domain.Entities;
+using MEligibilityPlatform.Domain.Models;
 using Microsoft.EntityFrameworkCore;
 
-namespace EligibilityPlatform.Application.Services
+namespace MEligibilityPlatform.Application.Services
 {
     /// <summary>
     /// Service class for managing parameter map operations.
@@ -88,7 +88,7 @@ namespace EligibilityPlatform.Application.Services
         {
             // Query for the specific parameter map entity
             var paramtersMaps = _uow.ParamtersMapRepository.Query()
-                .FirstOrDefault(pm => pm.Apiid == apiId && pm.NodeId == nodeId && pm.ParameterId == parameterId);
+                .FirstOrDefault(pm => pm.Apiid == apiId && pm.NodeId == nodeId && pm.ParameterId == parameterId) ?? throw new Exception($"ParamtersMap with ApiId {apiId}, NodeId {nodeId}, ParameterId {parameterId} not found");
             // Map entity to model
             return _mapper.Map<ParamtersMapModel>(paramtersMaps);
         }

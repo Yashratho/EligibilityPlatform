@@ -1,17 +1,17 @@
 ﻿using System.ComponentModel;
 using System.Text;
 using System.Text.RegularExpressions;
-using AutoMapper;
-using EligibilityPlatform.Application.Services.Inteface;
-using EligibilityPlatform.Application.UnitOfWork;
-using EligibilityPlatform.Domain.Entities;
-using EligibilityPlatform.Domain.Models;
+using MapsterMapper;
+using MEligibilityPlatform.Application.Services.Interface;
+using MEligibilityPlatform.Application.UnitOfWork;
+using MEligibilityPlatform.Domain.Entities;
+using MEligibilityPlatform.Domain.Models;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using OfficeOpenXml;
 using LicenseContext = OfficeOpenXml.LicenseContext;
 
-namespace EligibilityPlatform.Application.Services
+namespace MEligibilityPlatform.Application.Services
 {
     /// <summary>
     /// Service class for managing Ecard operations.
@@ -22,7 +22,7 @@ namespace EligibilityPlatform.Application.Services
     /// <param name="uow">The unit of work instance.</param>
     /// <param name="mapper">The AutoMapper instance.</param>
     /// <param name="eruleService">The Erule service instance.</param>
-    public partial class EcardService(IUnitOfWork uow, IMapper mapper, IEruleService eruleService, IEruleMasterService eruleMasterService) : IEcardService
+    public partial class EcardService(IUnitOfWork uow, IMapper mapper, IEruleService eruleService, IEruleMasterService eruleMasterService, IExportService exportService) : IEcardService
     {
         private readonly IUnitOfWork _uow = uow;
         private readonly IMapper _mapper = mapper;
@@ -32,12 +32,12 @@ namespace EligibilityPlatform.Application.Services
         /// <summary>
         /// Adds a new Ecard to the database.
         /// </summary>
-        /// <param name="entityId">The entity ID associated with the Ecard.</param>
+        /// <param name="tenantId">The entity ID associated with the Ecard.</param>
         /// <param name="model">The EcardAddUpdateModel object to be added.</param>
         /// <returns>A task representing the asynchronous operation.</returns>
-        public async Task Add(int entityId, EcardAddUpdateModel model)
+        public async Task Add(int tenantId, EcardAddUpdateModel model)
         {
-            var existingCard = _uow.EcardRepository.Query().Any(p => p.EcardName == model.EcardName && p.EntityId == entityId);
+            var existingCard = _uow.EcardRepository.Query().Any(p => p.EcardName == model.EcardName && p.TenantId == tenantId);
             if (existingCard)
             {
                 throw new Exception("Ecard with this name already exists");
@@ -45,7 +45,7 @@ namespace EligibilityPlatform.Application.Services
             // Maps the model to Ecard entity
             var ecardEntites = _mapper.Map<Ecard>(model);
             // Sets the entity ID for the Ecard
-            ecardEntites.EntityId = entityId;
+            ecardEntites.TenantId = tenantId;
             // Sets the update timestamp to current UTC time
             ecardEntites.UpdatedByDateTime = DateTime.UtcNow;
             // Sets the creation timestamp to current UTC time
@@ -59,21 +59,23 @@ namespace EligibilityPlatform.Application.Services
         /// <summary>
         /// Deletes an Ecard from the database based on the provided ID.
         /// </summary>
-        /// <param name="entityId">The entity ID associated with the Ecard.</param>
+        /// <param name="tenantId">The entity ID associated with the Ecard.</param>
         /// <param name="id">The ID of the Ecard to be deleted.</param>
         /// <returns>A string message indicating the result of the operation.</returns>
-        public async Task<string> Delete(int entityId, int id)
+        public async Task<string> Delete(int tenantId, int id)
         {
             // Initializes the result message
             var resultMessage = "";
             // Retrieves all PCards for the specified entity
-            var pCards = _uow.PcardRepository.Query().Where(f => f.EntityId == entityId);
+            var pCards = _uow.PcardRepository.Query().Where(f => f.TenantId == tenantId);
             try
             {
                 // Checks if the Ecard is being used in any PCard
+                // Uses a word-boundary regex so ECard ID "1" does not match "10" or "11"
+                var ecardIdPattern = $@"\b{id}\b";
                 foreach (var card in pCards)
                 {
-                    var exits = card.Expression.Contains(id.ToString());
+                    var exits = Regex.IsMatch(card.Expression ?? "", ecardIdPattern);
                     if (exits)
                     {
                         return resultMessage += $" The Ecard cannot be deleted because it is currently being used in one or more Stream Cards.";
@@ -81,7 +83,7 @@ namespace EligibilityPlatform.Application.Services
                 }
 
                 // Retrieves the Ecard entity by ID from the repository
-                var Item = _uow.EcardRepository.Query().First(f => f.EcardId == id && f.EntityId == entityId);
+                var Item = _uow.EcardRepository.Query().First(f => f.EcardId == id && f.TenantId == tenantId);
                 // Removes the Ecard entity from the repository
                 _uow.EcardRepository.Remove(Item);
                 // Commits the changes to the database
@@ -100,12 +102,17 @@ namespace EligibilityPlatform.Application.Services
         /// <summary>
         /// Retrieves all the Ecards from the database for a specific entity.
         /// </summary>
-        /// <param name="entityId">The entity ID to filter Ecards.</param>
+        /// <param name="tenantId">The entity ID to filter Ecards.</param>
         /// <returns>A list of EcardListModel objects representing all the Ecards.</returns>
-        public List<EcardListModel> GetAll(int entityId)
+        /// <summary>
+        /// Retrieves all the Ecards from the database for a specific entity.
+        /// </summary>
+        /// <param name="tenantId">The entity ID to filter Ecards.</param>
+        /// <returns>A list of EcardListModel objects representing all the Ecards.</returns>
+        public async Task<List<EcardListModel>> GetAll(int tenantId)
         {
             // Retrieves all Ecard entities for the specified entity ID
-            var ecards = _uow.EcardRepository.Query().Where(f => f.EntityId == entityId);
+            var ecards = await _uow.EcardRepository.Query().Where(x => x.TenantId == tenantId).ToListAsync();
             // Maps the Ecard entities to EcardListModel objects and returns the list
             return _mapper.Map<List<EcardListModel>>(ecards);
         }
@@ -113,13 +120,13 @@ namespace EligibilityPlatform.Application.Services
         /// <summary>
         /// Retrieves a specific Ecard by its ID.
         /// </summary>
-        /// <param name="entityId">The entity ID associated with the Ecard.</param>
+        /// <param name="tenantId">The entity ID associated with the Ecard.</param>
         /// <param name="id">The ID of the Ecard to be retrieved.</param>
         /// <returns>An EcardListModel object representing the Ecard with the specified ID.</returns>
-        public EcardListModel GetById(int entityId, int id)
+        public EcardListModel GetById(int tenantId, int id)
         {
             // Retrieves the Ecard entity by ID from the repository
-            var ecards = _uow.EcardRepository.Query().First(f => f.EcardId == id && f.EntityId == entityId);
+            var ecards = _uow.EcardRepository.Query().First(f => f.EcardId == id && f.TenantId == tenantId);
             // Maps the Ecard entity to EcardListModel object and returns it
             return _mapper.Map<EcardListModel>(ecards);
         }
@@ -131,13 +138,13 @@ namespace EligibilityPlatform.Application.Services
         /// <returns>A task representing the asynchronous operation.</returns>
         public async Task Update(EcardUpdateModel model)
         {
-            var existingCard = _uow.EcardRepository.Query().Any(p => p.EcardName == model.EcardName && p.EntityId == model.EntityId && p.EcardId != model.EcardId);
+            var existingCard = _uow.EcardRepository.Query().Any(p => p.EcardName == model.EcardName && p.TenantId == model.TenantId && p.EcardId != model.EcardId);
             if (existingCard)
             {
                 throw new Exception("Ecard with this name already exists");
             }
             // Retrieves the existing Ecard entity from the repository
-            var ecards = _uow.EcardRepository.Query().First(r => r.EcardId == model.EcardId && r.EntityId == model.EntityId);
+            var ecards = _uow.EcardRepository.Query().First(r => r.EcardId == model.EcardId && r.TenantId == model.TenantId);
             // Maps the updated model to the existing entity
             var ecardEntites = _mapper.Map<EcardUpdateModel, Ecard>(model, ecards);
 
@@ -152,19 +159,19 @@ namespace EligibilityPlatform.Application.Services
         /// <summary>
         /// Removes multiple Ecard entries from the database.
         /// </summary>
-        /// <param name="entityId">The entity ID associated with the Ecards.</param>
+        /// <param name="tenantId">The entity ID associated with the Ecards.</param>
         /// <param name="ids">A list of Ecard IDs to be removed.</param>
         /// <returns>A string message indicating the result of the operation.</returns>
-        public async Task<string> RemoveMultiple(int entityId, List<int> ids)
+        public async Task<string> RemoveMultiple(int tenantId, List<int> ids)
         {
             // Initializes the result message
             var resultMessage = "";
             // Initializes a collection for rules that cannot be deleted
             var notDeletedRules = new HashSet<string>();
             // Initializes a collection for successfully deleted rules
-            var deletedRules = new List<int>();
+            List<int> deletedRules = [];
             // Retrieves all PCards for the specified entity
-            var pCards = _uow.PcardRepository.Query().Where(f => f.EntityId == entityId);
+            var pCards = _uow.PcardRepository.Query().Where(f => f.TenantId == tenantId);
             try
             {
                 // Processes each Ecard ID for deletion
@@ -173,7 +180,9 @@ namespace EligibilityPlatform.Application.Services
                     // Retrieves the Ecard entity by ID
                     var item = _uow.EcardRepository.GetById(id);
                     // Checks if the Ecard is being used in any PCard
-                    var isInUse = pCards.Any(card => card.Expression.Contains(id.ToString()));
+                    // Uses a word-boundary regex so ECard ID "1" does not match "10" or "11"
+                    var ecardIdPattern = $@"\b{id}\b";
+                    var isInUse = pCards.Any(card => Regex.IsMatch(card.Expression ?? "", ecardIdPattern));
                     if (isInUse)
                     {
                         if (item != null)
@@ -225,7 +234,7 @@ namespace EligibilityPlatform.Application.Services
         /// <summary>
         /// Imports a batch of Ecard entries from an Excel file.
         /// </summary>
-        /// <param name="entityId">The entity ID associated with the Ecards.</param>
+        /// <param name="tenantId">The entity ID associated with the Ecards.</param>
         /// <param name="fileStream">A stream representing the uploaded Excel file.</param>
         /// <param name="createdBy">The name of the user who created the records.</param>
         /// <returns>A string message indicating the result of the import operation.</returns>
@@ -308,14 +317,14 @@ namespace EligibilityPlatform.Application.Services
 
             return finalExpr;
         }
-        public async Task<string> ImportECard(int entityId, Stream fileStream, string createdBy)
+        public async Task<string> ImportECard(int tenantId, Stream fileStream, string createdBy)
         {
             ExcelPackage.LicenseContext = LicenseContext.NonCommercial;
             using var package = new ExcelPackage(fileStream);
             var worksheet = package.Workbook.Worksheets[0];
 
             int rowCount = GetRowCount(worksheet);
-            var models = new List<EcardListModel>();
+            List<EcardListModel> models = [];
 
             int skippedRecordsCount = 0;
             int insertedRecordsCount = 0;
@@ -336,7 +345,7 @@ namespace EligibilityPlatform.Application.Services
                     var ExpressionShown = worksheet.Cells[row, 3].Text;
 
                     if (string.IsNullOrEmpty(EcardName) ||
-                        string.IsNullOrEmpty(EcardDesc) ||
+
                         string.IsNullOrEmpty(ExpressionShown))
                     {
                         skippedRecordsCount++;
@@ -345,7 +354,7 @@ namespace EligibilityPlatform.Application.Services
 
                     models.Add(new EcardListModel
                     {
-                        EntityId = entityId,
+                        TenantId = tenantId,
                         EcardName = EcardName,
                         EcardDesc = EcardDesc,
                         Expshown = ExpressionShown,
@@ -368,7 +377,7 @@ namespace EligibilityPlatform.Application.Services
 
                     // Duplicate check
                     var exists = await _uow.EcardRepository.Query()
-                        .AnyAsync(p => p.EntityId == entityId &&
+                        .AnyAsync(p => p.TenantId == tenantId &&
                                        p.EcardName == model.EcardName &&
                                        p.EcardDesc == model.EcardDesc);
 
@@ -392,12 +401,13 @@ namespace EligibilityPlatform.Application.Services
                 await _uow.CompleteAsync();
 
                 // Final message
-                resultMessage =
-                    $"{insertedRecordsCount} inserted. {skippedRecordsCount} skipped. {dublicatedRecordsCount} duplicates.";
+                resultMessage += $"{insertedRecordsCount} {GlobalcConstants.Created} " +
+                               $"{dublicatedRecordsCount} duplicates skipped, " +
+                               $"{skippedRecordsCount} invalid rows skipped.";
             }
             catch (Exception ex)
             {
-                resultMessage = "E Card Page = " + ex.Message;
+                resultMessage = $"{GlobalcConstants.GeneralError} Error: {ex.Message}";
             }
 
             return resultMessage;
@@ -410,6 +420,9 @@ namespace EligibilityPlatform.Application.Services
         /// <returns>The number of non-empty rows.</returns>
         static int GetRowCount(ExcelWorksheet worksheet)
         {
+            if (worksheet == null || worksheet.Dimension == null)
+                return 0;
+
             // Gets the last row in the worksheet
             int lastRow = worksheet.Dimension.End.Row;
             //int rowCount = 0;
@@ -434,12 +447,12 @@ namespace EligibilityPlatform.Application.Services
         /// <summary>
         /// Downloads a template for importing Ecard data.
         /// </summary>
-        /// <param name="entityId">The entity ID associated with the template.</param>
+        /// <param name="tenantId">The entity ID associated with the template.</param>
         /// <returns>A byte array representing the Excel template file.</returns>
-        public async Task<byte[]> DownloadTemplate(int entityId)
+        public async Task<byte[]> DownloadTemplate(int tenantId)
         {
             // Fetches all Erule data for the specified entity
-            List<EruleMasterListModel> erule = await _eruleMasterService.GetAll(entityId);
+            List<EruleMasterListModel> erule = await _eruleMasterService.GetAll(tenantId);
 
             ExcelPackage.LicenseContext = LicenseContext.NonCommercial;
             using var package = new ExcelPackage();
@@ -458,7 +471,7 @@ namespace EligibilityPlatform.Application.Services
             sheet.CodeModule.Code = changeEvent.ToString();
 
             // Defines headers for the template
-            string[] headers = ["CardName*", "CardDescription*", "ExpressionShown"];
+            string[] headers = ["CardName*", "CardDescription", "ExpressionShown"];
             for (int i = 0; i < headers.Length; i++)
             {
                 sheet.Cells[1, i + 1].Value = headers[i];
@@ -573,62 +586,45 @@ namespace EligibilityPlatform.Application.Services
         /// <summary>
         /// Exports selected Ecard data to an Excel file.
         /// </summary>
-        /// <param name="entityId">The entity ID associated with the Ecards.</param>
+        /// <param name="tenantId">The entity ID associated with the Ecards.</param>
         /// <param name="selectedEcardIds">A list of selected Ecard IDs to be exported.</param>
         /// <returns>A stream containing the Excel file with the Ecard data.</returns>
-        public async Task<Stream> ExportECard(int entityId, List<int> selectedEcardIds)
+        private readonly IExportService _exportService = exportService;
+
+        /// <summary>
+        /// Exports e-cards based on standardized selection or filters.
+        /// </summary>
+        public async Task<Stream> ExportECard(int tenantId, ExportRequestModel request)
         {
-            // Queries Ecard entities for the specified entity ID
-            var Ecards = from ecard in _uow.EcardRepository.Query()
-                         where ecard.EntityId == entityId
-                         select new EcardModelDescription
-                         {
-                             EcardId = ecard.EcardId,
-                             EcardName = ecard.EcardName,
-                             EcardDesc = ecard.EcardDesc,
-                             Expshown = ecard.Expshown,
-                             Expression = ecard.Expression
-                         };
+            var query = from ecard in _uow.EcardRepository.Query()
+                        where ecard.TenantId == tenantId
+                        select new EcardModelDescription
+                        {
+                            EcardId = ecard.EcardId,
+                            EcardName = ecard.EcardName,
+                            EcardDesc = ecard.EcardDesc,
+                            Expshown = ecard.Expshown,
+                            Expression = ecard.Expression
+                        };
 
-            // Filters by selected Ecard IDs if provided
-            if (selectedEcardIds != null && selectedEcardIds.Count > 0)
+            // Apply standardized Export logic: Selected -> Filtered -> All
+            if (request.HasSelection)
             {
-                Ecards = Ecards.Where(query => selectedEcardIds.Contains(query.EcardId));
+                query = query.Where(q => request.SelectedIds!.Contains(q.EcardId));
+            }
+            else if (!string.IsNullOrWhiteSpace(request.SearchTerm))
+            {
+                string search = request.SearchTerm.ToLower();
+                query = query.Where(q =>
+                    (q.EcardName != null && q.EcardName.ToLower().Contains(search)) ||
+                    (q.EcardDesc != null && q.EcardDesc.ToLower().Contains(search))
+                );
             }
 
-            var Ecard = await Ecards.ToListAsync();
+            var EcardList = await query.ToListAsync();
+            var data = EcardList;
 
-            // Maps Ecard entities to model objects
-            var models = _mapper.Map<List<EcardModelDescription>>(Ecard);
-            ExcelPackage.LicenseContext = LicenseContext.NonCommercial;
-            using var package = new ExcelPackage();
-            var worksheet = package.Workbook.Worksheets.Add("Ecards");
-
-            // Adds headers to the worksheet
-            var properties = typeof(EcardModelDescription).GetProperties();
-            for (int col = 0; col < properties.Length; col++)
-            {
-                worksheet.Cells[1, col + 1].Value = properties[col].Name;
-            }
-
-            // Populates the worksheet with Ecard data
-            for (int row = 0; row < models.Count; row++)
-            {
-                for (int col = 0; col < properties.Length; col++)
-                {
-                    worksheet.Cells[row + 2, col + 1].Value = properties[col].GetValue(models[row]);
-                }
-            }
-
-            // Auto-fits columns for better readability
-            worksheet.Cells.AutoFitColumns();
-
-            // Creates a memory stream with the Excel file
-            var memoryStream = new MemoryStream();
-            package.SaveAs(memoryStream);
-            memoryStream.Position = 0;
-
-            return memoryStream;
+            return await _exportService.ExportToExcel(data, "Ecards", ["EntityName", "TenantId"]);
         }
 
         [GeneratedRegex(@"\d+")]

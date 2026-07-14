@@ -3,14 +3,14 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
-using AutoMapper;
-using EligibilityPlatform.Application.Services.Inteface;
-using EligibilityPlatform.Application.UnitOfWork;
-using EligibilityPlatform.Domain.Entities;
-using EligibilityPlatform.Domain.Models;
+using MapsterMapper;
+using MEligibilityPlatform.Application.Services.Interface;
+using MEligibilityPlatform.Application.UnitOfWork;
+using MEligibilityPlatform.Domain.Entities;
+using MEligibilityPlatform.Domain.Models;
 using Microsoft.EntityFrameworkCore;
 
-namespace EligibilityPlatform.Application.Services
+namespace MEligibilityPlatform.Application.Services
 {
     /// <summary>
     /// Service class for managing product cap amounts.
@@ -51,10 +51,10 @@ namespace EligibilityPlatform.Application.Services
         /// Gets all product cap amounts.
         /// </summary>
         /// <returns>A task with a list of <see cref="ProductCapAmountModel"/> instances.</returns>
-        public List<ProductCapAmountModel> GetAll()
+        public List<ProductCapAmountModel> GetAll(int tenantId)
         {
             // Retrieve all entities from repository
-            var entities = _uow.ProductCapAmountRepository.GetAll().ToList();
+            var entities = _uow.ProductCapAmountRepository.GetAllByTenantId(tenantId);
             // Map entities to models
             return _mapper.Map<List<ProductCapAmountModel>>(entities);
         }
@@ -74,7 +74,7 @@ namespace EligibilityPlatform.Application.Services
             }
 
             // Retrieve existing cap amount entity
-            var existingEntity = _uow.ProductCapAmountRepository.GetById(model.Id) ?? throw new Exception("Stream Cap Amount not found.");
+            var existingEntity = _uow.ProductCapAmountRepository.GetById(model.Id) ?? throw new Exception("Product Cap Amount not found.");
 
             // Map update model onto existing entity
             _mapper.Map(model, existingEntity);
@@ -103,7 +103,7 @@ namespace EligibilityPlatform.Application.Services
             else
             {
                 // Throw if not found
-                throw new Exception("Stream Cap Amount not found.");
+                throw new Exception("Product Cap Amount not found.");
             }
         }
 
@@ -119,7 +119,7 @@ namespace EligibilityPlatform.Application.Services
             // Throw if none found
             if (entity.Count == 0)
             {
-                throw new Exception("Stream Cap Amount not found.");
+                throw new Exception("Product Cap Amount not found.");
             }
             // Map and return models
             return _mapper.Map<List<ProductCapAmountModel>>(entity);

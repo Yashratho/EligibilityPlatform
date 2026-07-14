@@ -1,6 +1,8 @@
-import { ChangeDetectorRef, Component, EventEmitter, inject, Input, Output, SimpleChanges, ViewChild } from '@angular/core';
+import { ChangeDetectorRef, Component, EventEmitter, inject, Input, OnDestroy, Output, SimpleChanges, ViewChild, HostListener } from '@angular/core';
+import { Subscription } from 'rxjs';
 import { FormBuilder, FormControl, FormGroup, Validators } from '@angular/forms';
 import { MatSnackBar } from '@angular/material/snack-bar';
+import { TranslateService } from '@ngx-translate/core';
 import { ProductsService } from '../../../../core/services/setting/products.service';
 import { TableComponent } from '../../../../core/components/table/table.component';
 import { FactorsService } from '../../../../core/services/setting/factors.service';
@@ -11,13 +13,14 @@ import { UtilityService } from '../../../../core/services/utility/utils';
 import { AuthService } from '../../../../core/services/auth/auth.service';
 import { ExceptionManagementService } from '../../../../core/services/setting/exception-management.service';
 
+
 @Component({
   selector: 'app-product-list',
   standalone: false,
   templateUrl: './product-list.component.html',
   styleUrl: './product-list.component.scss'
 })
-export class ProductListComponent {
+export class ProductListComponent implements OnDestroy {
   @ViewChild('tableChild') tableChild!: TableComponent;
   @Input() columnsDisplayAry: any = [];
   @Input() headerDisplayAry: any = [];
@@ -28,8 +31,10 @@ export class ProductListComponent {
 
   @Output() updateTableRows = new EventEmitter<any>()
   @Output() addFormData = new EventEmitter<any>()
-  @Input() editRoleId: number = 0;
-  @Input() deleteRoleId: number = 0;
+  @Input() editPermissionId: string = '';
+  @Input() deletePermissionId: string = '';
+
+
   ProductListDetails: any = [];
   parametersList: any = [];
   parametersValueList: any = [];
@@ -39,15 +44,26 @@ export class ProductListComponent {
   updatedIndexId: number = 0;
   deleteKeyForMultiple: string = '';
   isInsertNewRecord: boolean = false;
-  requiredAry = [{ 'label': 'Yes', value: true }, { 'label': 'No', value: false }]
+  requiredAry = [{ 'label': this.translate.instant('Yes'), value: true }, { 'label': this.translate.instant('No'), value: false }]
   private _snackBar = inject(MatSnackBar);
   selectedRows: Set<number> = new Set();
   entitiesList: { entityId: number; entityName: string }[] = [];
   imagePreview: string = '';
+  selectedImageFile: File | null = null;
+  uploadProgress: number = 0;
+  isDragging: boolean = false;
+  isUploading: boolean = false;
+  isImageUploading: boolean = false; // For pre-uploading a new file
+  isImageFetching: boolean = false;  // For downloading an existing image from server
+  preUploadedImageId: number | null = null; // Track image for session cleanup
+  private uploadSub: Subscription | null = null; // Track active upload for cancellation
+  imageRemoved: boolean = false;
   loggedInUser: any = null;
   isExceptionRule: boolean = false;
   isDataReady: boolean = false;
-  isLoading: boolean = false;
+  isLoading: boolean = false;  // General data loading flag
+  currentSearchTerm: string = '';
+
   private editingItem: any = null;
   private formBackup: any = null;
   isEditing = false;
@@ -68,10 +84,39 @@ export class ProductListComponent {
   //  { exceptionID: 31, exceptionName: "Age Exception" }
   //];
 
-  constructor(private fb: FormBuilder,private exceptionsService: ExceptionManagementService,private authService: AuthService, private cdrf: ChangeDetectorRef, private productService: ProductsService, private factorsService: FactorsService, private entityService: EntityService, private dialog: MatDialog, private utilityService: UtilityService) { }
+  constructor(
+    private productService: ProductsService,
+    private cdrf: ChangeDetectorRef,
+    private fb: FormBuilder,
+    public dialog: MatDialog,
+    private translate: TranslateService,
+    private authService: AuthService,
+    private exceptionsService: ExceptionManagementService,
+    private factorsService: FactorsService,
+    private entityService: EntityService,
+    private utilityService: UtilityService
+  ) { }
+
+  /*
+   * LIFECYCLE HOOK: ngOnDestroy
+   * Automatically cleans up any "pre-uploaded" image if the user leaves this screen 
+   * without clicking Save. Also revokes the object URL to prevent memory leaks.
+   */
+  ngOnDestroy() {
+    this.cleanupSessionImage();
+    if (this.objectUrl) {
+      URL.revokeObjectURL(this.objectUrl);
+    }
+  }
+
+  @HostListener('window:beforeunload')
+  onBeforeUnload() {
+    // BROWSER CLOSE: Attempt to cleanup on browser close
+    this.cleanupSessionImage();
+  }
 
   ngOnInit() {
-    if(this.currentTab == 'Info') {
+    if (this.currentTab == 'Info') {
       // this.fetchAllExceptions();
     }
     if (this.currentTab == 'Details') {
@@ -81,27 +126,152 @@ export class ProductListComponent {
   onFileSelect(event: Event) {
     const input = event.target as HTMLInputElement;
     if (input.files?.length) {
-      const file = input.files[0];
-      const mimeType = file.type;
-      if (file.type.startsWith('image/')) {
-        const reader = new FileReader();
-        reader.onload = () => {
-          const base64String = reader.result as string;
-          const base64WithoutPrefix = base64String.split(',')[1];
-          this.formData.patchValue({
-            productImage: base64WithoutPrefix,
-            mimeType: mimeType
-          });
-          this.imagePreview = base64String;
-        };
-
-        reader.readAsDataURL(file);
-      } else {
-        alert('Please select a valid image file.');
-      }
+      this.handleFileSelection(input.files[0]);
     }
   }
 
+  onDragOver(event: DragEvent) {
+    event.preventDefault();
+    event.stopPropagation();
+    this.isDragging = true;
+  }
+
+  onDragLeave(event: DragEvent) {
+    event.preventDefault();
+    event.stopPropagation();
+    this.isDragging = false;
+  }
+
+  onDrop(event: DragEvent) {
+    event.preventDefault();
+    event.stopPropagation();
+    this.isDragging = false;
+
+    const files = event.dataTransfer?.files;
+    if (files && files.length > 0) {
+      this.handleFileSelection(files[0]);
+    }
+  }
+
+  private handleFileSelection(file: File) {
+    // Validate file type
+    const validTypes = ['image/jpeg', 'image/jpg', 'image/png', 'image/gif', 'image/bmp', 'image/webp'];
+    if (!validTypes.includes(file.type)) {
+      this._snackBar.open(this.translate.instant('Please select a valid image file (JPG, PNG, GIF, BMP, WEBP)'), this.translate.instant('Okay'), {
+        horizontalPosition: 'right',
+        verticalPosition: 'top',
+        duration: 3000
+      });
+      return;
+    }
+
+    const maxSize = 5 * 1024 * 1024; // 5MB
+    if (file.size > maxSize) {
+      this._snackBar.open(this.translate.instant('File size should not exceed 5MB.'), this.translate.instant('Okay'), {
+        horizontalPosition: 'right',
+        verticalPosition: 'top',
+        duration: 3000
+      });
+      return;
+    }
+
+    // CLEANUP: If we already pre-uploaded an image in this session but are replacing it
+    this.cleanupSessionImage();
+
+    // Store the file locally for preview
+    this.selectedImageFile = file;
+    this.imageRemoved = false;
+
+    // Create preview using object URL
+    if (this.imagePreview && this.imagePreview.startsWith('blob:')) {
+      URL.revokeObjectURL(this.imagePreview);
+    }
+    this.imagePreview = URL.createObjectURL(file);
+
+    // FAST PRE-UPLOAD: Upload immediately for speed
+    this.isImageUploading = true;
+    this.uploadSub = this.productService.uploadDriveImage(file).subscribe({
+      next: (res) => {
+        this.isImageUploading = true; // Still "uploading" to the user until confirmed as "Ready"
+        setTimeout(() => {
+          this.isImageUploading = false;
+          this.uploadSub = null;
+        }, 500); // Visual stability
+
+        if (res.isSuccess && res.data) {
+          this.preUploadedImageId = res.data.id;
+          // Patch metadata so form is ready for atomic save later
+          this.formData.patchValue({
+            productImageId: res.data.id,
+            productImagePath: res.data.path
+          });
+          this._snackBar.open(this.translate.instant('Image uploaded successfully'), this.translate.instant('Dismiss'), { duration: 2000 });
+        }
+      },
+      error: (err) => {
+        this.isImageUploading = false;
+        this.uploadSub = null;
+        console.error('Pre-upload failed:', err);
+        this._snackBar.open(this.translate.instant('Upload failed. We will try again during product save.'), this.translate.instant('Okay'), { duration: 4000 });
+      }
+    });
+  }
+
+  private cleanupSessionImage() {
+    // ABORT: Stop active upload if any
+    if (this.uploadSub) {
+      console.log("Aborting active upload subscription...");
+      this.uploadSub.unsubscribe();
+      this.uploadSub = null;
+      this.isImageUploading = false;
+    }
+
+    if (this.preUploadedImageId) {
+      console.log(`Cleaning up orphaned session image: ID=${this.preUploadedImageId}`);
+      this.productService.deleteDriveImage(this.preUploadedImageId).subscribe({
+        next: () => {
+          console.log("Orphaned session image deleted successfully.");
+          this.preUploadedImageId = null;
+        },
+        error: (err) => console.warn("Failed to cleanup orphaned session image:", err)
+      });
+    }
+  }
+  private objectUrl: string = '';
+
+  loadImage(imageId: number) {
+    console.log(`Attempting to load image via External Drive API: ID=${imageId}`);
+    this.isImageFetching = true; // Show refined loader
+    this.productService.getProductImage(imageId).subscribe({
+      next: (blob) => {
+        this.isImageFetching = false;
+        console.log("Image blob fetched successfully from drive.");
+        if (this.objectUrl) URL.revokeObjectURL(this.objectUrl);
+        this.objectUrl = URL.createObjectURL(blob);
+        this.imagePreview = this.objectUrl;
+      },
+      error: (err) => {
+        this.isImageFetching = false;
+        console.error("Failed to fetch image from drive:", err);
+        this.imagePreview = '';
+      }
+    });
+  }
+
+  removeImage() {
+    // CLEANUP: If we had a pre-uploaded image for this session, delete it from storage
+    this.cleanupSessionImage();
+
+    if (this.imagePreview && this.imagePreview.startsWith('blob:')) {
+      URL.revokeObjectURL(this.imagePreview);
+    }
+
+    this.selectedImageFile = null;
+    this.imagePreview = '';
+    this.uploadProgress = 0;
+
+    this.imageRemoved = this.isEditing && !!this.editingItem?.ProductImagePath;
+  }
   sanitizeCode(event: any) {
     event.target.value = this.utilityService.sanitizeCode(event.target.value);
   }
@@ -120,21 +290,23 @@ export class ProductListComponent {
     });
   }
   fetchProductList() {
+    this.isLoading = true;
     this.productService.getInfoListName().subscribe({
       next: (response) => {
         this.ProductListDetails = response.data;
-        console.log(response.data)
-        console.log("response.datafetchProductList")
-
+        this.isLoading = false;
       },
       error: (err) => {
-        console.error('Error fetching entities list:', err);
+        console.error('Error fetching info list name:', err);
       }
     });
   }
 
   addNewRecord() {
     this.imagePreview = '';
+    this.selectedImageFile = null;
+    this.uploadProgress = 0;
+    this.imageRemoved = false;
     this.formVisible = true;
     this.isInsertNewRecord = true;
     this.isEditing = false;
@@ -163,19 +335,32 @@ export class ProductListComponent {
       } else if (this.currentTab === 'Info') {
         this.updatedIndexId = event.data.ProductId;
         const hasException = !!event.data.ExceptionId;
-        const base64String = `data:${event.data.MimeType};base64,${event.data.ProductImage}`;
+        console.log("Edit Action Data: ", event.data);
+
+        // Strictly load image via External Drive API (ProductImageId)
+        if (event.data.ProductImageId != null && event.data.ProductImageId !== 0) {
+          console.log("Loading image via ProductImageId (External Drive): ", event.data.ProductImageId);
+          this.loadImage(event.data.ProductImageId);
+        } else {
+          console.warn("ProductImageId missing - cannot load image from external drive.");
+          this.imagePreview = '';
+        }
+
+        this.isEditing = true;
+        this.isInsertNewRecord = false;
+        this.isLoading = false;
+        this.currentTab = 'Info';
+
         this.formData.patchValue({
-          code: event.data.Code,
-          productName: event.data["Stream Name"],
-          productCategory: event.data.Category,
-          productImage: event.data.ProductImage,
-          narrative: event.data.Narrative,
-          description: event.data.Description,
-          entityId: event.data.EntityId || "",
-          mimeType: event.data.MimeType,
+          code: event.data.Code || '',
+          productName: event.data['Product Name'] || '',
+          productCategory: event.data.Category || '',
+          narrative: event.data.Narrative || '',
+          description: event.data.Description || '',
+          entityId: event.data.EntityId || '',
+          exceptionId: event.data.ExceptionId || '',
           isExceptionRule: hasException,
-          exceptionId: hasException ? event.data.ExceptionId : null,
-          maxEligibleAmount: event.data['Stream Cap'] ?? ''
+          maxEligibleAmount: event.data['Stream Cap'] || ''
         });
 
         if (hasException) {
@@ -186,7 +371,7 @@ export class ProductListComponent {
           this.formData.get('exceptionId')?.clearValidators();
         }
         this.formData.get('exceptionId')?.updateValueAndValidity();
-        this.imagePreview = base64String;
+        this.selectedImageFile = null;
       } else {
         this.onSelectProductItem({ target: { value: event.data.ProductId } });
         setTimeout(() => {
@@ -206,7 +391,7 @@ export class ProductListComponent {
       if (this.currentTab === 'Category') {
         this.deleteCategoryWithId(event.data.CategoryId, event.data.Name);
       } else if (this.currentTab === 'Info') {
-        this.deleteInfoWithId(event.data.ProductId, event.data["Stream Name"]);
+        this.deleteInfoWithId(event.data.ProductId, event.data["Product Name"]);
       } else {
         this.deleteProductDetailWithId(event.data.ProductId, event.data.ParameterId, event.data.Product);
       }
@@ -221,99 +406,10 @@ export class ProductListComponent {
     if (changes['listAry'] && this.listAry?.length > 0) {
       this.updateRows();
     }
-    this.cdrf.detectChanges();
-  } s() {
-    if (this.currentTab === 'Category') {
-      this.deleteKeyForMultiple = 'CategoryId';
-      this.formData = this.fb.group({
-        categoryName: ['', Validators.required],
-        catDescription: ['', Validators.required],
-        entityId: ['']
-      });
-    } else if (this.currentTab === 'Info') {
-      this.deleteKeyForMultiple = 'ProductId';
-      if (!this.formData) {
-        this.formData = this.fb.group({
-          code: ['', Validators.required],
-          productName: ['', Validators.required],
-          productCategory: ['', Validators.required],
-          productImage: [''],
-          narrative: [''],
-          description: ['', [Validators.maxLength(50)]],
-          entityId: [''],
-          mimeType: [''],
-          exceptionId: new FormControl({ value: '', disabled: true }),
-          isExceptionRule: [false],
-          maxEligibleAmount: ['', [Validators.required, Validators.pattern('^[0-9]+$')]]
-        });
-      }
-    } else {
-      this.deleteKeyForMultiple = 'ProductId';
-      this.formData = this.fb.group({
-        product: [null, Validators.required],
-        parameter: [null, Validators.required],
-        parameterValue: [null],
-        displayOrder: ['', [Validators.required]],
-        isrequired: [null, Validators.required],
-        entityId: ['']
-      });
-    }
-
-    if (this.listAry?.length > 0) {
-      if (this.currentTab === 'Category') {
-        this.rows = this.listAry.map((res: any) => ({
-          "Name": res.categoryName,
-          "Description": res.catDescription,
-          "CategoryId": res.categoryId,
-          "entityId": res.entityId,
-          "Created By": res.createdBy,
-          "Created Date": res.createdByDateTime,
-          "Updated By": res.updatedBy,
-          "Updated Date": res.updatedByDateTime
-        }));
-      } else if (this.currentTab === 'Info') {
-        this.isDataReady = false;
-        this.rows = this.listAry.map((res: any) => ({
-          "Stream Name": res.productName,
-          "Code": res.code,
-          "Category": res.categoryId,
-          "Category Name": res.categoryName,
-          "ProductImage": res.productImage,
-          "Narrative": res.narrative,
-          "Description": res.description,
-          "ProductId": res.productId,
-          "EntityId": res.entityId,
-          "MimeType": res.mimeType,
-          "Created By": res.createdBy,
-          "Created Date": res.createdByDateTime,
-          "Updated By": res.updatedBy,
-          "Updated Date": res.updatedByDateTime,
-          "ExceptionId": res?.exceptionId,
-          "Stream Cap": res.maxEligibleAmount,
-        }));
-        this.isDataReady = true;
-      } else {
-        this.rows = this.listAry.map((res: any) => ({
-          "Product": res.productName,
-          "ProductId": res.productId,
-          "ParameterId": res.parameterId,
-          "Parameter": res.parameterName,
-          "Parameter value": res.paramValue,
-          "Display order": res.displayOrder,
-          "IsRequired": res.isRequired,
-          "EntityId": res.entityId,
-          "Created By": res.createdBy,
-          "Created Date": res.createdByDateTime,
-          "Updated By": res.updatedBy,
-          "Updated Date": res.updatedByDateTime
-        }));
-      }
-    }
-
-    this.cdrf.detectChanges();
   }
 
   loadTabData(searchTerm: string, action?: string) {
+    this.currentSearchTerm = searchTerm || '';
     if (this.tableChild) {
       if (action && action == 'delete') {
         this.rows = this.listAry
@@ -327,14 +423,18 @@ export class ProductListComponent {
    * Category tab crud events
    */
   addCategoryDetails(payload: { categoryName: string, catDescription: string, categoryId: number, entityId: number, createdBy: string, updatedBy: string }) {
-    payload.createdBy = this.loggedInUser.user.userName;
-    payload.updatedBy = this.loggedInUser.user.userName;
+    // payload.createdBy = this.loggedInUser.user.userName;
+    // payload.updatedBy = this.loggedInUser.user.userName;
     payload.categoryId = 0;
+    this.isLoading = true;
+
 
     this.productService.addCategories(payload).subscribe({
       next: (response) => {
+
         if (response.isSuccess) {
-          this._snackBar.open(response.message, 'Okay', {
+          this.isLoading = false;
+          this._snackBar.open(this.translate.instant(response.message), this.translate.instant('Okay'), {
             horizontalPosition: 'right',
             verticalPosition: 'top', duration: 3000
           });
@@ -343,7 +443,9 @@ export class ProductListComponent {
         }
       },
       error: (error) => {
-        this._snackBar.open(error.message, 'Okay', {
+        this.isLoading = false;
+
+        this._snackBar.open(this.translate.instant(error.message), this.translate.instant('Okay'), {
           horizontalPosition: 'right',
           verticalPosition: 'top', duration: 3000
         });
@@ -352,12 +454,16 @@ export class ProductListComponent {
   }
 
   updateCategoryDetails(payload: { categoryName: string, catDescription: string, categoryId: number, entityId: number, updatedBy: string }) {
-    payload.updatedBy = this.loggedInUser.user.userName;
+    // payload.updatedBy = this.loggedInUser.user.userName;
+    this.isLoading = true;
+
     this.productService.updateCategoriesDetails(payload).subscribe({
       next: (response) => {
+
         if (response.isSuccess) {
+          this.isLoading = false;
           this.cancelEvent();
-          this._snackBar.open(response.message, 'Okay', {
+          this._snackBar.open(this.translate.instant(response.message), this.translate.instant('Okay'), {
             horizontalPosition: 'right',
             verticalPosition: 'top', duration: 3000
           });
@@ -366,7 +472,9 @@ export class ProductListComponent {
         }
       },
       error: (error) => {
-        this._snackBar.open(error.message, 'Okay', {
+        this.isLoading = false;
+
+        this._snackBar.open(this.translate.instant(error.message), this.translate.instant('Okay'), {
           horizontalPosition: 'right',
           verticalPosition: 'top', duration: 3000
         });
@@ -375,53 +483,66 @@ export class ProductListComponent {
   }
 
   deleteCategoryWithId(id: number, categoryName: string) {
-    const confirmDelete = window.confirm(
-      `Are you sure you want to delete the category: "${categoryName}"? and all its related data?`
-    );
 
-    if (confirmDelete) {
+    const dialogRef = this.dialog.open(DeleteDialogComponent, {
+      data: {
+        title: this.translate.instant('Confirm'),
+        message: this.translate.instant('Are you sure you want to delete the category: "{{categoryName}}"?', { categoryName })
+      }
+    });
+
+    dialogRef.afterClosed().subscribe(result => {
+
+      if (!result?.delete) return;
+
       this.productService.deleteCategoryWithId(id).subscribe({
         next: (response) => {
-          if (response.isSuccess) {
-            console.log("response ", response)
-            this._snackBar.open(response.message, 'Okay', {
-              horizontalPosition: 'right',
-              verticalPosition: 'top', duration: 3000
-            });
 
-            this.updateTableRows.emit({ event: 'CategoryList', action: 'delete' })
+          this._snackBar.open(this.translate.instant(response.message), this.translate.instant('Okay'), {
+            horizontalPosition: 'right',
+            verticalPosition: 'top',
+            duration: 3000
+          });
+
+          if (response.isSuccess) {
+            this.updateTableRows.emit({ event: 'CategoryList', action: 'delete' });
           }
-          if (!response.isSuccess) {
-            this._snackBar.open(response.message, 'Okay', {
-              horizontalPosition: 'right',
-              verticalPosition: 'top', duration: 3000
-            });
-          }
+
         },
         error: (error) => {
-          this._snackBar.open(error.message, 'Okay', {
-            horizontalPosition: 'right',
-            verticalPosition: 'top', duration: 3000
-          });
+          this._snackBar.open(
+            this.translate.instant(error?.error?.message || error.message || 'Something went wrong.'),
+            this.translate.instant('Okay'),
+            {
+              horizontalPosition: 'right',
+              verticalPosition: 'top',
+              duration: 3000
+            }
+          );
         }
-      })
-    }
-  }
+      });
 
+    });
+  }
   deleteCategoryWithMultiple(payload: any) {
     if (this.tableChild.selectedRows.size === 0) {
-      alert('Please select at least one row to delete');
+      alert(this.translate.instant('Please select at least one row to delete'));
       return;
     }
 
-    const dialogRef = this.dialog.open(DeleteDialogComponent);
+    const dialogRef = this.dialog.open(DeleteDialogComponent, {
+      data: {
+        title: this.translate.instant('Confirm'),
+        message: this.translate.instant('Are you sure you want to delete the records? This action cannot be undone.')
+      }
+    });
 
     dialogRef.afterClosed().subscribe(result => {
       if (result?.delete) {
         this.productService.deleteMultipleCategories(payload).subscribe({
           next: (response: any) => {
             if (response.isSuccess) {
-              this._snackBar.open(response.message, 'Okay', {
+              this._snackBar.open(this.translate.instant(response.message), this.translate.instant('Okay'), {
                 horizontalPosition: 'right',
                 verticalPosition: 'top', duration: 3000
               });
@@ -429,7 +550,7 @@ export class ProductListComponent {
             }
           },
           error: (error) => {
-            this._snackBar.open(error.message, 'Okay', {
+            this._snackBar.open(this.translate.instant(error.message), this.translate.instant('Okay'), {
               horizontalPosition: 'right',
               verticalPosition: 'top', duration: 3000
             });
@@ -439,100 +560,172 @@ export class ProductListComponent {
     });
   }
 
-  /**
-   * Info tab crud events
-   */
-  addInfoDetails(payload: any) {
-    console.log(payload)
-    console.log("payload")
 
-    payload.createdBy = this.loggedInUser.user.userName;
-    payload.updatedBy = this.loggedInUser.user.userName;
-    this.productService.addCategoriesInfo(payload).subscribe({
-      next: (response) => {
-        if (response.isSuccess) {
-          this.cancelEvent();
-          this._snackBar.open(response.message, 'Okay', {
-            horizontalPosition: 'right',
-            verticalPosition: 'top', duration: 3000
-          });
-          this.updateTableRows.emit({ event: 'InfoList', action: '' })
-        }
-      },
-      error: (error) => {
-        this._snackBar.open(error, 'Okay', {
-          horizontalPosition: 'right',
-          verticalPosition: 'top', duration: 3000
-        });
-      }
-    })
+  async onSubmit() {
+    if (this.formData.invalid) return;
+
+    const formData = new FormData();
+
+    // Append form fields
+    formData.append('Code', this.formData.value.code || '');
+    formData.append('ProductName', this.formData.value.productName || '');
+    formData.append('CategoryId', this.formData.value.productCategory || '');
+    formData.append('Narrative', this.formData.value.narrative || '');
+    formData.append('Description', this.formData.value.description || '');
+    formData.append('EntityId', this.formData.value.entityId || '');
+    formData.append('MaxEligibleAmount', this.formData.value.maxEligibleAmount || '');
+
+    // Append new image only if it hasn't been pre-uploaded (optimization)
+    if (this.selectedImageFile && !this.formData.value.productImageId) {
+      formData.append('ProductImageFile', this.selectedImageFile, this.selectedImageFile.name);
+    }
+
+    formData.append('RemoveOldImage', this.imageRemoved ? 'true' : 'false');
+
+    // Use pre-uploaded metadata if available (the "Fast & Safe" pattern)
+    if (this.formData.value.productImageId) {
+      formData.append('ProductImageId', this.formData.value.productImageId.toString());
+    }
+    if (this.formData.value.productImagePath) {
+      formData.append('ProductImagePath', this.formData.value.productImagePath);
+    }
+
+    if (this.isInsertNewRecord) {
+      this.addInfoDetails(formData);
+    } else {
+      formData.append('ProductId', this.updatedIndexId.toString());
+      this.updateInfoDetails(formData);
+    }
   }
 
-  updateInfoDetails(payload: any) {
-    console.log(payload)
-    console.log("payload")
-    payload.updatedBy = this.loggedInUser.user.userName;
-    this.productService.updateCategoriesInfo(payload).subscribe({
+
+
+  addInfoDetails(formData: FormData) {
+    this.uploadProgress = 0;
+    this.isLoading = true;
+
+    this.productService.addCategoriesInfo(formData).subscribe({
       next: (response) => {
+
         if (response.isSuccess) {
+          this.preUploadedImageId = null; // SUCCESS: Do NOT delete this image during cleanup
+          this.isLoading = false;
+          this.uploadProgress = 100;
           this.cancelEvent();
-          this._snackBar.open(response.message, 'Okay', {
+          this._snackBar.open(this.translate.instant(response.message), this.translate.instant('Okay'), {
             horizontalPosition: 'right',
-            verticalPosition: 'top', duration: 3000
+            verticalPosition: 'top',
+            duration: 3000
           });
-          this.updateTableRows.emit({ event: 'InfoList', action: '' })
+          this.updateTableRows.emit({ event: 'InfoList', action: '' });
+          this.cancelEvent();
         }
       },
       error: (error) => {
-        this._snackBar.open(error, 'Okay', {
+        this.isLoading = false;
+
+        this.uploadProgress = 0;
+        this._snackBar.open(this.translate.instant(error), this.translate.instant('Okay'), {
           horizontalPosition: 'right',
-          verticalPosition: 'top', duration: 3000
+          verticalPosition: 'top',
+          duration: 3000
         });
       }
-    })
+    });
+  }
+
+  updateInfoDetails(formData: FormData) {
+    this.uploadProgress = 0;
+    this.isLoading = true;
+
+    this.productService.updateCategoriesInfo(formData).subscribe({
+      next: (response) => {
+
+        if (response.isSuccess) {
+          this.preUploadedImageId = null; // SUCCESS: Do NOT delete this image during cleanup
+          this.isLoading = false;
+          this.uploadProgress = 100;
+          this.cancelEvent();
+          this._snackBar.open(this.translate.instant(response.message), this.translate.instant('Okay'), {
+            horizontalPosition: 'right',
+            verticalPosition: 'top',
+            duration: 3000
+          });
+          this.updateTableRows.emit({ event: 'InfoList', action: '' });
+          this.cancelEvent();
+        }
+      },
+      error: (error) => {
+        this.isLoading = false;
+
+        this.uploadProgress = 0;
+        this._snackBar.open(this.translate.instant(error), this.translate.instant('Okay'), {
+          horizontalPosition: 'right',
+          verticalPosition: 'top',
+          duration: 3000
+        });
+      }
+    });
   }
 
   deleteInfoWithId(id: number, productName: string) {
-    const confirmDelete = window.confirm(
-      `Are you sure you want to delete the Stream: "${productName}"?`
-    );
 
-    if (confirmDelete) {
+    const dialogRef = this.dialog.open(DeleteDialogComponent, {
+      data: {
+        title: this.translate.instant('Confirm'),
+        message: this.translate.instant('Are you sure you want to delete the product: "{{productName}}"?', { productName })
+      }
+    });
+
+    dialogRef.afterClosed().subscribe(result => {
+
+      if (!result?.delete) return;
+
       this.productService.deleteCategoryInfoWithId(id).subscribe({
         next: (response) => {
           if (response.isSuccess) {
-            this._snackBar.open(response.message, 'Okay', {
+            this._snackBar.open(this.translate.instant(response.message), this.translate.instant('Okay'), {
               horizontalPosition: 'right',
-              verticalPosition: 'top', duration: 3000
+              verticalPosition: 'top',
+              duration: 3000
             });
-            this.updateTableRows.emit({ event: 'InfoList', action: 'delete' })
+
+            this.updateTableRows.emit({ event: 'InfoList', action: 'delete' });
           }
         },
+
         error: (error) => {
-          console.log("error ", error)
-          this._snackBar.open(error.message, 'Okay', {
+          console.error('Error deleting product info:', error);
+
+          this._snackBar.open(this.translate.instant(error.message || 'Something went wrong'), this.translate.instant('Okay'), {
             horizontalPosition: 'right',
-            verticalPosition: 'top', duration: 3000
+            verticalPosition: 'top',
+            duration: 3000
           });
         }
-      })
-    }
-  }
+      });
 
+    });
+  }
   deleteMultipleInfoItem(payload: any) {
     if (this.tableChild.selectedRows.size === 0) {
-      alert('Please select at least one row to delete');
+      alert(this.translate.instant('Please select at least one row to delete'));
       return;
     }
 
-    const dialogRef = this.dialog.open(DeleteDialogComponent);
+    const dialogRef = this.dialog.open(DeleteDialogComponent, {
+      data: {
+        title: this.translate.instant('Confirm'),
+        message: this.translate.instant('Are you sure you want to delete the records? This action cannot be undone.')
+      }
+    });
 
     dialogRef.afterClosed().subscribe(result => {
       if (result?.delete) {
         this.productService.deleteMultipleInfoItems(payload).subscribe({
           next: (response: any) => {
             if (response.isSuccess) {
-              this._snackBar.open(response.message, 'Okay', {
+              this._snackBar.open(this.translate.instant(response.message), this.translate.instant('Okay'), {
                 horizontalPosition: 'right',
                 verticalPosition: 'top', duration: 3000
               });
@@ -540,52 +733,58 @@ export class ProductListComponent {
             }
           },
           error: (error) => {
-            this._snackBar.open(error.message, 'Okay', {
+            this._snackBar.open(this.translate.instant(error.message), this.translate.instant('Okay'), {
               horizontalPosition: 'right',
               verticalPosition: 'top', duration: 3000
             });
           }
-        })
+        });
       }
     });
   }
 
-  /**
-   * Detail tab crud events
-   */
+
 
   addProductDetails(payload: any) {
     payload.createdBy = this.loggedInUser.user.userName;
     payload.updatedBy = this.loggedInUser.user.userName;
+    this.isLoading = true;
+
     this.productService.addProductDetails(payload).subscribe({
       next: (response) => {
         if (response.isSuccess) {
+          this.isLoading = false;
           this.cancelEvent();
-          this._snackBar.open(response.message, 'Okay', {
+          this._snackBar.open(this.translate.instant(response.message), this.translate.instant('Okay'), {
             horizontalPosition: 'right',
-            verticalPosition: 'top', duration: 3000
+            verticalPosition: 'top',
+            duration: 3000
           });
-          this.updateTableRows.emit({ event: 'DetailList', action: '' })
-          this.formVisible = false;
-
+          this.updateTableRows.emit({ event: 'DetailList', action: '' });
         }
       },
-      error: (error) => {
-        this._snackBar.open(error, 'Okay', {
+      error: (error: any) => {
+        this.isLoading = false;
+        this._snackBar.open(this.translate.instant(error), this.translate.instant('Okay'), {
           horizontalPosition: 'right',
-          verticalPosition: 'top', duration: 3000
+          verticalPosition: 'top',
+          duration: 3000
         });
       }
-    })
+    });
   }
 
   updateProductDetails(payload: any) {
     payload.updatedBy = this.loggedInUser.user.userName;
+    this.isLoading = true;
+
     this.productService.updateProductDetails(payload).subscribe({
       next: (response) => {
+
         if (response.isSuccess) {
+          this.isLoading = false;
           this.cancelEvent();
-          this._snackBar.open(response.message, 'Okay', {
+          this._snackBar.open(this.translate.instant(response.message), this.translate.instant('Okay'), {
             horizontalPosition: 'right',
             verticalPosition: 'top', duration: 3000
           });
@@ -594,7 +793,9 @@ export class ProductListComponent {
         }
       },
       error: (error) => {
-        this._snackBar.open(error, 'Okay', {
+        this.isLoading = false;
+
+        this._snackBar.open(this.translate.instant(error), this.translate.instant('Okay'), {
           horizontalPosition: 'right',
           verticalPosition: 'top', duration: 3000
         });
@@ -603,34 +804,42 @@ export class ProductListComponent {
   }
 
   deleteProductDetailWithId(productId: number, paramId: number, product: string) {
-    const confirmDelete = window.confirm(
-      `Are you sure you want to delete the product: "${product}"?`
-    );
+    const dialogRef = this.dialog.open(DeleteDialogComponent, {
+      data: {
+        title: this.translate.instant('Confirm'),
+        message: this.translate.instant('Are you sure you want to delete the product: "{{product}}"?', { product })
+      }
+    });
 
-    if (confirmDelete) {
-      this.productService.deleteProductDetailWithId(productId, paramId).subscribe({
-        next: (response) => {
-          if (response.isSuccess) {
-            this._snackBar.open(response.message, 'Okay', {
+    dialogRef.afterClosed().subscribe(result => {
+      if (result?.delete) {
+        this.productService.deleteProductDetailWithId(productId, paramId).subscribe({
+          next: (response) => {
+            if (response.isSuccess) {
+              this._snackBar.open(this.translate.instant(response.message), this.translate.instant('Okay'), {
+                horizontalPosition: 'right',
+                verticalPosition: 'top', duration: 3000
+              });
+              this.updateTableRows.emit({ event: 'DetailList', action: 'delete' })
+            }
+          },
+          error: (error) => {
+            this._snackBar.open(this.translate.instant(error), this.translate.instant('Okay'), {
               horizontalPosition: 'right',
               verticalPosition: 'top', duration: 3000
             });
-            this.updateTableRows.emit({ event: 'DetailList', action: 'delete' })
           }
-        },
-        error: (error) => {
-          this._snackBar.open(error, 'Okay', {
-            horizontalPosition: 'right',
-            verticalPosition: 'top', duration: 3000
-          });
-        }
-      })
-    }
+        })
+      }
+    });
   }
 
   deleteMultipleDetails(payload: any) {
-    if (this.tableChild.selectedRows.size === 0) {
-      alert('Please select at least one row to delete');
+    if (this.tableChild?.selectedRows.size === 0) {
+      this._snackBar.open(this.translate.instant('Please select at least one row to delete'), this.translate.instant('Okay'), {
+        horizontalPosition: 'right',
+        verticalPosition: 'top', duration: 3000
+      });
       return;
     }
 
@@ -643,7 +852,7 @@ export class ProductListComponent {
             if (response.isSuccess) {
               this.updateTableRows.emit({ event: 'DetailList', action: 'delete' })
             }
-            this._snackBar.open(response.message, 'Okay', {
+            this._snackBar.open(this.translate.instant(response.message), this.translate.instant('Okay'), {
               horizontalPosition: 'right',
               verticalPosition: 'top', duration: 3000
             });
@@ -702,14 +911,21 @@ export class ProductListComponent {
     })
   }
   cancelEvent(): void {
+    // CLEANUP: Delete any orphaned image that was pre-uploaded but not saved
+    this.cleanupSessionImage();
+
     if (this.isEditing) {
       this.formData.patchValue(this.formBackup);
-      this.formVisible = false; 
+      this.formVisible = false;
     } else {
       this.formData.reset();
       this.formVisible = false;
     }
     this.isInsertNewRecord = !this.isEditing;
+    this.selectedImageFile = null;
+    this.imagePreview = '';
+    this.uploadProgress = 0;
+    this.imageRemoved = false;
   }
 
   onSelectProductItem(value: any) {
@@ -736,9 +952,6 @@ export class ProductListComponent {
         productIds.push(record.productId);
         parameterIds.push(record.parameterId);
       });
-      console.log("this.rows = ", this.rows);
-      console.log("productIds = ", productIds);
-      console.log("parameterIds = ", parameterIds);
       this.deleteMultipleDetails({ productIds, parameterIds });
     }
   }
@@ -774,15 +987,17 @@ export class ProductListComponent {
     } else if (this.currentTab === 'Info') {
       this.isDataReady = false;
       this.rows = this.listAry.map((res: any) => ({
-        "Stream Name": res.productName,
+        "Product Name": res.productName,
         "Code": res.code,
         "Category": res.categoryId,
-        "Product Name": res.categoryName,
+        "Category Name": res.categoryName,
         "ProductImage": res.productImage,
+        "ProductImagePath": res.productImagePath, // Add this line
         "Narrative": res.narrative,
         "Description": res.description,
         "ProductId": res.productId,
-        "EntityId": res.entityId,
+        "TenantId": res.tenantId,
+        "EntityId": res.entityId || res.tenantId,  // EntityId fallback to tenantId
         "MimeType": res.mimeType,
         "Created By": res.createdBy,
         "Created Date": res.createdByDateTime,
@@ -790,11 +1005,12 @@ export class ProductListComponent {
         "Updated Date": res.updatedByDateTime,
         "ExceptionId": res?.exceptionId,
         "Stream Cap": res.maxEligibleAmount,
+        "ProductImageId": res.productImageId,
       }));
       this.isDataReady = true;
     } else {
       this.rows = this.listAry.map((res: any) => ({
-        "Stream": res.productName,
+        "Product": res.productName,
         "ProductId": res.productId,
         "ParameterId": res.parameterId,
         "Parameter": res.parameterName,
@@ -814,7 +1030,7 @@ export class ProductListComponent {
       this.deleteKeyForMultiple = 'CategoryId';
       this.formData = this.fb.group({
         categoryName: ['', Validators.required],
-        catDescription: ['', Validators.required],
+        catDescription: [''],
         entityId: ['']
       });
     } else if (this.currentTab === 'Info') {
@@ -823,14 +1039,14 @@ export class ProductListComponent {
         code: ['', Validators.required],
         productName: ['', Validators.required],
         productCategory: ['', Validators.required],
-        productImage: [''],
         narrative: [''],
         description: [''],
         entityId: [''],
-        mimeType: [''],
         exceptionId: new FormControl({ value: '', disabled: true }),
         isExceptionRule: [false],
-        maxEligibleAmount: ['']
+        maxEligibleAmount: [''],
+        productImageId: [null],    // Metadata storage
+        productImagePath: ['']     // Metadata storage
       });
     } else {
       this.deleteKeyForMultiple = 'ProductId';
@@ -845,21 +1061,7 @@ export class ProductListComponent {
     }
   }
 
-  onSubmit() {
-    this.authService.currentUser$.subscribe((user) => {
-      this.loggedInUser = user;
-    });
-    if (this.formData.valid) {
-      if (this.isInsertNewRecord) {
-        this.addInfoDetails({ ...this.formData.value, productId: 0, categoryId: parseInt(this.formData.value.productCategory) })
-      } else {
-        this.updateInfoDetails({ ...this.formData.value, productId: this.updatedIndexId, categoryId: parseInt(this.formData.value.productCategory) })
-      }
-      this.imagePreview = '';
-    } else {
-      this.formData.markAllAsTouched();
-    }
-  }
+
 
   bindEntityId(value: any, tab: string) {
     if (tab === 'Details') {
@@ -911,7 +1113,9 @@ export class ProductListComponent {
   exportProducts() {
     if (this.currentTab === 'Category') {
       let listOfSelectedIds = new Set(this.tableChild.selectedRowsItem);
-      this.productService.exportCategories([...listOfSelectedIds]).subscribe({
+      const selectedIds = [...listOfSelectedIds];
+      const searchTerm = selectedIds.length === 0 ? (this.currentSearchTerm || '').trim() : '';
+      this.productService.exportCategories(selectedIds, searchTerm).subscribe({
         next: (response: Blob) => {
           console.log('Blob resp: ', response);
           const url = window.URL.createObjectURL(response);
@@ -924,7 +1128,7 @@ export class ProductListComponent {
           window.URL.revokeObjectURL(url);
         },
         error: (error) => {
-          this._snackBar.open(error.message, 'Okay', {
+          this._snackBar.open(this.translate.instant(error.message), this.translate.instant('Okay'), {
             horizontalPosition: 'right',
             verticalPosition: 'top', duration: 3000
           });
@@ -933,7 +1137,9 @@ export class ProductListComponent {
     }
     if (this.currentTab === 'Info') {
       let listOfSelectedIds = new Set(this.tableChild.selectedRowsItem);
-      this.productService.exportInfoList([...listOfSelectedIds]).subscribe({
+      const selectedIds = [...listOfSelectedIds];
+      const searchTerm = selectedIds.length === 0 ? (this.currentSearchTerm || '').trim() : '';
+      this.productService.exportInfoList(selectedIds, searchTerm).subscribe({
         next: (response: Blob) => {
           console.log('Blob resp: ', response);
           const url = window.URL.createObjectURL(response);
@@ -946,7 +1152,7 @@ export class ProductListComponent {
           window.URL.revokeObjectURL(url);
         },
         error: (error) => {
-          this._snackBar.open(error.message, 'Okay', {
+          this._snackBar.open(this.translate.instant(error.message), this.translate.instant('Okay'), {
             horizontalPosition: 'right',
             verticalPosition: 'top', duration: 3000
           });
@@ -955,7 +1161,9 @@ export class ProductListComponent {
     }
     if (this.currentTab === 'Details') {
       let listOfSelectedIds = new Set(this.tableChild.selectedRowsItem);
-      this.productService.exportDetails([...listOfSelectedIds]).subscribe({
+      const selectedIds = [...listOfSelectedIds];
+      const searchTerm = selectedIds.length === 0 ? (this.currentSearchTerm || '').trim() : '';
+      this.productService.exportDetails(selectedIds, searchTerm).subscribe({
         next: (response: Blob) => {
           console.log('Blob resp: ', response);
           const url = window.URL.createObjectURL(response);
@@ -968,7 +1176,7 @@ export class ProductListComponent {
           window.URL.revokeObjectURL(url);
         },
         error: (error) => {
-          this._snackBar.open(error.message, 'Okay', {
+          this._snackBar.open(this.translate.instant(error.message), this.translate.instant('Okay'), {
             horizontalPosition: 'right',
             verticalPosition: 'top', duration: 3000
           });
@@ -981,7 +1189,7 @@ export class ProductListComponent {
     this.exceptionsService.getExceptionList().subscribe({
       next: (response) => {
         if (response.isSuccess) {
-        //  this.exceptions = response.data.map((exc: any) => ({...exc, exceptionID: Number(exc.exceptionID)}));
+          //  this.exceptions = response.data.map((exc: any) => ({...exc, exceptionID: Number(exc.exceptionID)}));
         }
       }, error: (error) => {
         console.log("rules :", error)
@@ -1004,3 +1212,4 @@ export class ProductListComponent {
     exceptionControl?.updateValueAndValidity();
   }
 }
+

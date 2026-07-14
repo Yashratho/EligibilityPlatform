@@ -1,7 +1,7 @@
 ﻿using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Serialization;
 
-namespace EligibilityPlatform.Domain.Models
+namespace MEligibilityPlatform.Domain.Models
 {
     public class ManagedListModel
     {
@@ -13,7 +13,7 @@ namespace EligibilityPlatform.Domain.Models
         public string? ListName { get; set; }
 
 
-        public int? EntityId { get; set; }
+        public int? TenantId { get; set; }
 
     }
     public class ManagedListGetModel : ManagedListModel
@@ -41,7 +41,7 @@ namespace EligibilityPlatform.Domain.Models
 
         public string? ListName { get; set; }
 
-        public int EntityId { get; set; }
+        public int TenantId { get; set; }
         public string? EntityName { get; set; }
 
     }

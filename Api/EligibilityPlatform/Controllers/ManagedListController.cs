@@ -1,9 +1,10 @@
-﻿using EligibilityPlatform.Application.Attributes;
-using EligibilityPlatform.Application.Services.Inteface;
-using EligibilityPlatform.Domain.Models;
+﻿using MEligibilityPlatform.Application.Constants;
+using MEligibilityPlatform.Application.Services.Interface;
+using MEligibilityPlatform.Domain.Models;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
-namespace EligibilityPlatform.Controllers
+namespace MEligibilityPlatform.Controllers
 {
     /// <summary>
     /// API controller for managing managed list operations.
@@ -23,13 +24,13 @@ namespace EligibilityPlatform.Controllers
         /// </summary>
         /// <returns>An <see cref="IActionResult"/> containing a list of managed list records.</returns>
         /// 
-        [RequireRole("View Lists Screen")]
+        [Authorize(Policy = Permissions.ManagedList.View)]
 
         [HttpGet("getall")]
-        public IActionResult Get()
+        public async Task<IActionResult> Get()
         {
             // Retrieves all managed list records for the current entity
-            List<ManagedListGetModel> result = _managedListService.GetAll(User.GetEntityId());
+            List<ManagedListGetModel> result = await _managedListService.GetAll(User.GetTenantId());
             // Returns success response with the retrieved data
             return Ok(new ResponseModel { IsSuccess = true, Data = result, Message = GlobalcConstants.Success });
         }
@@ -40,18 +41,18 @@ namespace EligibilityPlatform.Controllers
         /// <param name="id">The unique identifier of the managed list record.</param>
         /// <returns>An <see cref="IActionResult"/> containing the record if found; otherwise, not found.</returns>
         /// 
-        [RequireRole("View Lists Screen")]
+        [Authorize(Policy = Permissions.ManagedList.View)]
 
-        [HttpGet("{id}")]
+        [HttpGet("{id:int}")]
         public IActionResult Get(int id)
         {
             // Retrieves a managed list record by ID for the current entity
-            var result = _managedListService.GetById(User.GetEntityId(), id);
+            var result = _managedListService.GetById(User.GetTenantId(), id);
             // Checks if the record was found
             if (result != null)
             {
                 // Returns success response with the retrieved data
-                return Ok(new ResponseModel { IsSuccess = false, Data = result, Message = GlobalcConstants.Success });
+                return Ok(new ResponseModel { IsSuccess = true, Data = result, Message = GlobalcConstants.Success });
             }
             else
             {
@@ -66,14 +67,14 @@ namespace EligibilityPlatform.Controllers
         /// <param name="managedList">The managed list model to add.</param>
         /// <returns>An <see cref="IActionResult"/> indicating the result of the operation.</returns>
         /// 
-        [RequireRole("Add new Lists")]
+        [Authorize(Policy = Permissions.ManagedList.Create)]
 
         [HttpPost]
         public async Task<IActionResult> Post(ManagedListAddUpdateModel managedList)
         {
             // Sets entity ID and user information from the current user
-            managedList.EntityId = User.GetEntityId();
-            string? UserName = User.Identity?.Name;
+            managedList.TenantId = User.GetTenantId();
+            string? UserName = User.GetUserName();
             managedList.CreatedBy = UserName;
             managedList.UpdatedBy = UserName;
 
@@ -95,15 +96,15 @@ namespace EligibilityPlatform.Controllers
         /// <param name="managedList">The managed list model to update.</param>
         /// <returns>An <see cref="IActionResult"/> indicating the result of the operation.</returns>
         /// 
-        [RequireRole("Edit Lists")]
+        [Authorize(Policy = Permissions.ManagedList.Edit)]
 
         [HttpPut]
         public async Task<IActionResult> Put(ManagedListUpdateModel managedList)
         {
             // Sets user information and entity ID from the current user
-            string? UserName = User.Identity?.Name;
+            string? UserName = User.GetUserName();
             managedList.UpdatedBy = UserName;
-            managedList.EntityId = User.GetEntityId();
+            managedList.TenantId = User.GetTenantId();
             // Validates the model state
             if (!ModelState.IsValid)
             {
@@ -122,13 +123,13 @@ namespace EligibilityPlatform.Controllers
         /// <param name="id">The unique identifier of the managed list record to delete.</param>
         /// <returns>An <see cref="IActionResult"/> indicating the result of the operation.</returns>
         /// 
-        [RequireRole("Delete Lists")]
+        [Authorize(Policy = Permissions.ManagedList.Delete)]
 
         [HttpDelete]
         public async Task<IActionResult> Delete(int id)
         {
             // Deletes the managed list record by ID for the current entity
-            await _managedListService.Delete(User.GetEntityId(), id);
+            await _managedListService.Delete(User.GetTenantId(), id);
             // Returns success response for deleted operation
             return Ok(new ResponseModel { IsSuccess = true, Message = GlobalcConstants.Deleted });
         }
@@ -139,7 +140,7 @@ namespace EligibilityPlatform.Controllers
         /// <param name="ids">The list of unique identifiers of the managed list records to delete.</param>
         /// <returns>An <see cref="IActionResult"/> indicating the result of the operation.</returns>
         /// 
-        [RequireRole("Delete Lists")]
+        [Authorize(Policy = Permissions.ManagedList.Delete)]
 
         [HttpDelete("multipledelete")]
         public async Task<IActionResult> MultipleDelete(List<int> ids)
@@ -151,7 +152,7 @@ namespace EligibilityPlatform.Controllers
                 return BadRequest(new ResponseModel { IsSuccess = false, Message = "No id's provided" });
             }
             // Deletes multiple managed list records
-            await _managedListService.MultipleDelete(User.GetEntityId(), ids);
+            await _managedListService.MultipleDelete(User.GetTenantId(), ids);
             // Returns success response for deleted operation
             return Ok(new ResponseModel { IsSuccess = true, Message = GlobalcConstants.Deleted });
         }
@@ -162,13 +163,13 @@ namespace EligibilityPlatform.Controllers
         /// <param name="selectedListIds">The list of selected managed list IDs to export.</param>
         /// <returns>An <see cref="IActionResult"/> containing the exported file.</returns>
         /// 
-        [RequireRole("Export Lists")]
+        [Authorize(Policy = Permissions.ManagedList.Export)]
 
         [HttpPost("export")]
-        public async Task<IActionResult> ExportLists([FromBody] List<int> selectedListIds)
+        public async Task<IActionResult> ExportLists([FromBody] ExportRequestModel request)
         {
-            // Exports selected managed lists to a stream
-            var stream = await _managedListService.ExportLists(User.GetEntityId(), selectedListIds);
+            // Exports managed lists based on standardized logic
+            var stream = await _managedListService.ExportLists(User.GetTenantId(), request);
             // Returns the exported file as a downloadable Excel file
             return File(stream, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Factor.xlsx");
         }
@@ -180,12 +181,12 @@ namespace EligibilityPlatform.Controllers
         /// <param name="createdBy">The creator of the import.</param>
         /// <returns>An <see cref="IActionResult"/> indicating the result of the import operation.</returns>
         /// 
-        [RequireRole("Import Lists")]
+        [Authorize(Policy = Permissions.ManagedList.Import)]
 
         [HttpPost("import")]
         public async Task<IActionResult> ImportList(IFormFile file)
         {
-            var userName = User.Identity!.Name;
+            var userName = User.GetUserName();
             // Validates if file is provided and not empty
             if (file == null || file.Length == 0)
                 return BadRequest(new ResponseModel { IsSuccess = false, Message = "No file uploaded." });
@@ -193,7 +194,7 @@ namespace EligibilityPlatform.Controllers
             try
             {
                 // Imports managed lists from the provided file
-                string resultMessage = await _managedListService.ImportList(User.GetEntityId(), file.OpenReadStream(), userName ?? "");
+                string resultMessage = await _managedListService.ImportList(User.GetTenantId(), file.OpenReadStream(), userName ?? "");
                 // Returns success response with import result message
                 return Ok(new ResponseModel { IsSuccess = true, Message = resultMessage });
             }
@@ -212,9 +213,9 @@ namespace EligibilityPlatform.Controllers
         public async Task<ActionResult> DownloadTemplate()
         {
             // Retrieves the import template as byte array
-            var excelBytes = await _managedListService.DownloadTemplate();
+            var excelBytes = await _managedListService.DownloadTemplate(User.GetTenantId());
             // Returns the template file as a downloadable Excel file
-            return File(excelBytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Parameter-Template.xlsx");
+            return File(excelBytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "ManagedList-Template.xlsx");
         }
     }
 }

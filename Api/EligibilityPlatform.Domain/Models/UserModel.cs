@@ -4,7 +4,7 @@ using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Http;
 using Swashbuckle.AspNetCore.Annotations;
 
-namespace EligibilityPlatform.Domain.Models
+namespace MEligibilityPlatform.Domain.Models
 {
     public class UserModel
     {
@@ -35,6 +35,7 @@ namespace EligibilityPlatform.Domain.Models
 
         [SwaggerIgnore]
         public byte[]? UserPicture { get; set; }
+        public int TenantId { get; set; }
 
         [NotMapped]
         public IFormFile? UserProfileFile { get; set; }
@@ -44,25 +45,48 @@ namespace EligibilityPlatform.Domain.Models
         public bool? Issuspended { get; set; }
 
     }
-
+    public class ApiResponse<T>
+    {
+        public T Data { get; set; } = default!;
+        public List<string> Messages { get; set; } = [];
+        public bool Succeeded { get; set; }
+    }
     public class UserGetModel
     {
-        public int UserId { get; set; }
-        public string UserName { get; set; } = "";
-        public string LoginId { get; set; } = "";
-        public string Email { get; set; } = "";
-        public string? Phone { get; set; }
-        public int EntityId { get; set; }
+        public int Id { get; set; }
+        public int TenantId { get; set; }
 
-        public byte[]? UserPicture { get; set; }
-        public bool? Issuspended { get; set; }
+        public string FirstName { get; set; } = string.Empty;
 
-        public int? StatusId { get; set; }
-        public string? EntityName { get; set; }
-        public string? StatusName { get; set; }
+        public string LastName { get; set; } = string.Empty;
 
-        public List<GroupModel> Groups { get; set; } = [];
-        public DateTime UpdatedByDateTime { get; set; }
+        public string Email { get; set; } = string.Empty;
+
+        public bool IsActive { get; set; }
+
+        public string PhotoFilePath { get; set; } = string.Empty;
+        public string PhotoFileName { get; set; } = string.Empty;
+
+        public string MobileNo { get; set; } = string.Empty;
+
+        public int CountryId { get; set; }
+        [JsonPropertyName("stateId")]
+        public int? StateId { get; set; }
+
+        public int? CityId { get; set; }
+
+        public int LanguageId { get; set; }
+
+        public string? TimeZone { get; set; }
+
+        public int GenderId { get; set; }
+
+        public string Culture { get; set; } = string.Empty;
+
+        public string DisplayName { get; set; } = string.Empty;
+
+        // Roles from local database (enriched)
+        public List<RoleModel> Roles { get; set; } = [];
     }
 
     public class UserAddModel : UserModel
@@ -98,6 +122,7 @@ namespace EligibilityPlatform.Domain.Models
 
         //[Range(1, int.MaxValue, ErrorMessage = "Entity ID must be a positive integer.")]
         public int EntityId { get; set; }
+        public int TenantId { get; set; }
 
         [SwaggerIgnore]
         public byte[]? UserPicture { get; set; }
@@ -125,9 +150,9 @@ namespace EligibilityPlatform.Domain.Models
         [NotMapped]
         public IFormFile? UserProfileFile { get; set; }
     }
-    public class GroupModel
+    public class RoleModel
     {
-        public int GroupId { get; set; }
-        public required string GroupName { get; set; }
+        public int RoleId { get; set; }
+        public required string RoleName { get; set; }
     }
 }

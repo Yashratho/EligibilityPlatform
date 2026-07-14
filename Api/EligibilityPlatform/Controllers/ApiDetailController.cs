@@ -1,9 +1,10 @@
-﻿using EligibilityPlatform.Application.Attributes;
-using EligibilityPlatform.Application.Services.Inteface;
-using EligibilityPlatform.Domain.Models;
+﻿using MEligibilityPlatform.Application.Constants;
+using MEligibilityPlatform.Application.Services.Interface;
+using MEligibilityPlatform.Domain.Models;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
-namespace EligibilityPlatform.Controllers
+namespace MEligibilityPlatform.Controllers
 {
     /// <summary>
     /// API controller for managing API detail operations.
@@ -28,8 +29,7 @@ namespace EligibilityPlatform.Controllers
         /// </summary>
         /// <returns>An <see cref="IActionResult"/> containing the list of API details.</returns>
         ///  [HttpPost("TestApi")]
-        [RequireRole("View Integration screen")]
-
+        [Authorize(Policy = Permissions.ApiDetails.View)]
         [HttpGet("getall")]
         public IActionResult Get()
         {
@@ -49,6 +49,8 @@ namespace EligibilityPlatform.Controllers
         /// </summary>
         /// <param name="id">The unique identifier of the API detail.</param>
         /// <returns>An <see cref="IActionResult"/> containing the API detail if found; otherwise, not found.</returns>
+        [Authorize(Policy = Permissions.ApiDetails.View)]
+
         [HttpGet("{id}")]
         public IActionResult Get(int id)
         {
@@ -82,7 +84,7 @@ namespace EligibilityPlatform.Controllers
         /// <param name="apiDetail">The API detail model to add.</param>
         /// <returns>An <see cref="IActionResult"/> indicating the result of the operation.</returns>
         /// 
-        [RequireRole("Add new API Details")]
+        [Authorize(Policy = Permissions.ApiDetails.Create)]
         [HttpPost]
         public async Task<IActionResult> Post(ApiDetailCreateotUpdateModel apiDetail)
         {
@@ -108,13 +110,17 @@ namespace EligibilityPlatform.Controllers
             /// </summary>
             return Ok(new ResponseModel { IsSuccess = true, Message = GlobalcConstants.Created });
         }
+        [Authorize(Policy = Permissions.ApiDetails.View)]
+
         [HttpGet("getallendpoints")]
         public async Task<IActionResult> GetallEndpoints()
         {
             /// <summary>
             /// Validates the model state before processing.
             /// </summary>
-            /// 
+            var tenantId = User.GetTenantId();
+
+
             if (!ModelState.IsValid)
             {
                 /// <summary>
@@ -126,7 +132,7 @@ namespace EligibilityPlatform.Controllers
             /// <summary>
             /// Calls the service to add a new API detail.
             /// </summary>
-            var data = await _apiDetailService.GetAllApiDetailsWithNode();
+            var data = await _apiDetailService.GetAllApiDetailsWithNode(tenantId);
 
             /// <summary>
             /// Returns successful response indicating the API detail was created.
@@ -141,7 +147,7 @@ namespace EligibilityPlatform.Controllers
         /// <param name="apiDetail">The API detail model to update.</param>
         /// <returns>An <see cref="IActionResult"/> indicating the result of the operation.</returns>
         /// 
-        [RequireRole("Edit API Details")]
+        [Authorize(Policy = Permissions.ApiDetails.Edit)]
 
         [HttpPut]
         public async Task<IActionResult> Put(ApiDetailCreateotUpdateModel apiDetail)
@@ -174,7 +180,7 @@ namespace EligibilityPlatform.Controllers
         /// <param name="id">The unique identifier of the API detail to delete.</param>
         /// <returns>An <see cref="IActionResult"/> indicating the result of the operation.</returns>
         /// 
-        [RequireRole("Delete API Details")]
+        [Authorize(Policy = Permissions.ApiDetails.Delete)]
 
         [HttpDelete]
         public async Task<IActionResult> Delete(int id)
@@ -196,7 +202,7 @@ namespace EligibilityPlatform.Controllers
         /// <param name="ids">The list of unique identifiers of the API details to delete.</param>
         /// <returns>An <see cref="IActionResult"/> indicating the result of the operation.</returns>
         /// 
-        [RequireRole("Delete API Details")]
+        [Authorize(Policy = Permissions.ApiDetails.Delete)]
 
         [HttpDelete("multipledelete")]
         public async Task<IActionResult> DeleteMultiple([FromBody] List<int> ids)

@@ -1,0 +1,68 @@
+.parameter-binding-container {
+    padding-bottom: 40px;
+}
+
+.table-wrapper {
+    background: var(--surface);
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    overflow: hidden;
+    margin-top: 24px;
+
+    table {
+        width: 100%;
+
+        /* Header and Cell styles inherited from global styles.scss */
+
+        /* Column Width Settings */
+        .column-parameter-name {
+            width: 40%;
+        }
+
+        .column-input-alias {
+            width: 40%;
+        }
+
+        .column-actions {
+            width: 15% !important;
+            text-align: center !important;
+        }
+
+        /* Select in table cell */
+        .form-select {
+            background-color: var(--bg);
+            border: 1px solid var(--border);
+            color: var(--text-1);
+            border-radius: 8px;
+            padding: 6px 12px;
+            font-size: 13px;
+            width: 100%;
+            transition: var(--transition);
+
+            &:focus {
+                border-color: var(--indigo);
+                box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.2);
+                outline: none;
+            }
+
+            option {
+                background-color: var(--surface-2);
+                color: var(--text-1);
+            }
+        }
+
+        .action-buttons {
+            display: flex;
+            gap: 8px;
+            justify-content: flex-end;
+        }
+    }
+}
+
+
+
+.text-muted {
+    color: var(--text-2) !important;
+    font-size: 12px;
+    margin-top: 4px;
+}

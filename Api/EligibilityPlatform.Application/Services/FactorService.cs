@@ -3,17 +3,17 @@ using System.Formats.Asn1;
 using System.Globalization;
 using System.Linq.Dynamic.Core;
 using System.Numerics;
-using AutoMapper;
+using MapsterMapper;
 using CsvHelper;
-using EligibilityPlatform.Application.Services.Inteface;
-using EligibilityPlatform.Application.UnitOfWork;
-using EligibilityPlatform.Domain.Entities;
-using EligibilityPlatform.Domain.Models;
+using MEligibilityPlatform.Application.Services.Interface;
+using MEligibilityPlatform.Application.UnitOfWork;
+using MEligibilityPlatform.Domain.Entities;
+using MEligibilityPlatform.Domain.Models;
 using Microsoft.EntityFrameworkCore;
 using OfficeOpenXml;
 using LicenseContext = OfficeOpenXml.LicenseContext;
 
-namespace EligibilityPlatform.Application.Services
+namespace MEligibilityPlatform.Application.Services
 {
     /// <summary>
     /// Service class for managing factor operations.
@@ -26,7 +26,7 @@ namespace EligibilityPlatform.Application.Services
     /// <param name="parameterService">The parameter service instance.</param>
     /// <param name="conditionService">The condition service instance.</param>
     /// <param name="managedListService">The managed list service instance.</param>
-    public partial class FactorService(IUnitOfWork uow, IMapper mapper, IParameterService parameterService, IConditionService conditionService, IManagedListService managedListService) : IFactorService
+    public partial class FactorService(IUnitOfWork uow, IMapper mapper, IParameterService parameterService, IConditionService conditionService, IManagedListService managedListService, IExportService exportService) : IFactorService
     {
         /// <summary>
         /// The unit of work instance for database operations.
@@ -62,7 +62,7 @@ namespace EligibilityPlatform.Application.Services
         /// <exception cref="Exception">Thrown when an error occurs during the add operation.</exception>
         public async Task Add(FactorAddUpdateModel model)
         {
-            var existingFactor = _uow.FactorRepository.Query().Any(p => p.ParameterId == model.ParameterId && p.ConditionId == model.ConditionId && model.Value1 == p.Value1 && model.Value2 == p.Value2 && p.EntityId == model.EntityId);          // Maps the incoming model to Factor entity
+            var existingFactor = _uow.FactorRepository.Query().Any(p => p.ParameterId == model.ParameterId && p.ConditionId == model.ConditionId && model.Value1 == p.Value1 && model.Value2 == p.Value2 && p.TenantId == model.TenantId);          // Maps the incoming model to Factor entity
             if (existingFactor)
             {
                 throw new Exception("Duplicate Record already exist");
@@ -84,14 +84,14 @@ namespace EligibilityPlatform.Application.Services
         /// Deletes an existing factor record from the database by its ID.
         /// Retrieves the factor by its ID and entity ID, removes it, and commits the changes asynchronously.
         /// </summary>
-        /// <param name="entityId">The entity ID associated with the factor.</param>
+        /// <param name="tenantId">The entity ID associated with the factor.</param>
         /// <param name="id">The ID of the factor record to be deleted.</param>
         /// <returns>A Task representing the asynchronous delete operation.</returns>
         /// <exception cref="Exception">Thrown when the factor record is not found or an error occurs during the delete operation.</exception>
-        public async Task Delete(int entityId, int id)
+        public async Task Delete(int tenantId, int id)
         {
             // Retrieves the factor by ID and entity ID
-            var factors = _uow.FactorRepository.Query().First(f => f.FactorId == id && f.EntityId == entityId);
+            var factors = _uow.FactorRepository.Query().First(f => f.FactorId == id && f.TenantId == tenantId);
             // Removes the factor from the repository
             _uow.FactorRepository.Remove(factors);
             // Commits the changes to the database
@@ -102,12 +102,18 @@ namespace EligibilityPlatform.Application.Services
         /// Retrieves all factor records from the database for a specific entity.
         /// Maps the data to a list of FactorListModel objects for easier presentation.
         /// </summary>
-        /// <param name="entityId">The entity ID to filter factor records.</param>
+        /// <param name="tenantId">The entity ID to filter factor records.</param>
         /// <returns>A list of FactorListModel objects containing all factor records for the specified entity.</returns>
-        public List<FactorListModel> GetAll(int entityId)
+        /// <summary>
+        /// Retrieves all factor records from the database for a specific entity.
+        /// Maps the data to a list of FactorListModel objects for easier presentation.
+        /// </summary>
+        /// <param name="tenantId">The entity ID to filter factor records.</param>
+        /// <returns>A list of FactorListModel objects containing all factor records for the specified entity.</returns>
+        public async Task<List<FactorListModel>> GetAll(int tenantId)
         {
             // Retrieves all factors for the specified entity
-            var factors = _uow.FactorRepository.Query().Where(f => f.EntityId == entityId);
+            var factors = await _uow.FactorRepository.Query().Where(x => x.TenantId == tenantId).ToListAsync();
             // Maps the factors to FactorListModel objects
             return _mapper.Map<List<FactorListModel>>(factors);
         }
@@ -116,14 +122,14 @@ namespace EligibilityPlatform.Application.Services
         /// Retrieves a specific factor record by its ID and entity ID.
         /// Maps the retrieved entity to a FactorListModel object for better presentation.
         /// </summary>
-        /// <param name="entityId">The entity ID associated with the factor.</param>
+        /// <param name="tenantId">The entity ID associated with the factor.</param>
         /// <param name="id">The ID of the factor record to retrieve.</param>
         /// <returns>The FactorListModel object representing the factor record with the specified ID.</returns>
         /// <exception cref="Exception">Thrown when the factor record is not found.</exception>
-        public FactorListModel GetById(int entityId, int id)
+        public FactorListModel GetById(int tenantId, int id)
         {
             // Retrieves the factor by ID and entity ID
-            var factors = _uow.FactorRepository.Query().First(f => f.FactorId == id && f.EntityId == entityId);
+            var factors = _uow.FactorRepository.Query().First(f => f.FactorId == id && f.TenantId == tenantId);
             // Maps the factor to FactorListModel object
             return _mapper.Map<FactorListModel>(factors);
         }
@@ -137,13 +143,13 @@ namespace EligibilityPlatform.Application.Services
         /// <exception cref="Exception">Thrown when the factor record is not found or an error occurs during the update operation.</exception>
         public async Task Update(FactorAddUpdateModel model)
         {
-            var existingFactor = _uow.FactorRepository.Query().Any(p => p.ParameterId == model.ParameterId && p.ConditionId == model.ConditionId && model.Value1 == p.Value1 && model.Value2 == p.Value2 && p.EntityId == model.EntityId && p.FactorId != model.FactorId);          // Maps the incoming model to Factor entity
+            var existingFactor = _uow.FactorRepository.Query().Any(p => p.ParameterId == model.ParameterId && p.ConditionId == model.ConditionId && model.Value1 == p.Value1 && model.Value2 == p.Value2 && p.TenantId == model.TenantId && p.FactorId != model.FactorId);          // Maps the incoming model to Factor entity
             if (existingFactor)
             {
                 throw new Exception("Duplicate Record already exist");
             }
             // Retrieves the factor by ID and entity ID
-            var factors = _uow.FactorRepository.Query().First(f => f.FactorId == model.FactorId && f.EntityId == model.EntityId);
+            var factors = _uow.FactorRepository.Query().First(f => f.FactorId == model.FactorId && f.TenantId == model.TenantId);
             var createdBy = factors.CreatedBy;
             var createdDate = factors.CreatedByDateTime;
             // Maps the model properties to the existing factor entity
@@ -165,89 +171,63 @@ namespace EligibilityPlatform.Application.Services
         /// and writes the resulting data to an Excel worksheet. 
         /// The Excel file is returned as a stream.
         /// </summary>
-        /// <param name="entityId">The entity ID to filter factor records.</param>
+        /// <param name="tenantId">The entity ID to filter factor records.</param>
         /// <param name="selectedFactorIds">List of selected factor IDs to filter the data (if provided).</param>
         /// <returns>A Task that represents the asynchronous operation, with a stream containing the exported Excel file.</returns>
         /// <exception cref="Exception">Thrown when any error occurs during the export process.</exception>
-        public async Task<Stream> ExportFactors(int entityId, List<int> selectedFactorIds)
+        private readonly IExportService _exportService = exportService;
+
+        /// <summary>
+        /// Exports factors based on standardized selection or filters.
+        /// </summary>
+        public async Task<Stream> ExportFactors(int tenantId, ExportRequestModel request)
         {
             // Creates a query joining Factor, Parameter, Condition, and Entity tables
-            var factors = from factor in _uow.FactorRepository.Query()
-                          join parameter in _uow.ParameterRepository.Query()
-                          on factor.ParameterId equals parameter.ParameterId
+            var factorsQuery = from factor in _uow.FactorRepository.Query()
+                               join parameter in _uow.ParameterRepository.Query()
+                               on factor.ParameterId equals parameter.ParameterId
+                               join condition in _uow.ConditionRepository.Query()
+                               on factor.ConditionId equals condition.ConditionId
+                               where factor.TenantId == tenantId && parameter.TenantId == tenantId
+                               select new FactorModelDescription
+                               {
+                                   FactorId = factor.FactorId,
+                                   FactorName = factor.FactorName,
+                                   Note = factor.Note,
+                                   Value1 = factor.Value1,
+                                   Value2 = factor.Value2,
+                                   ConditionId = factor.ConditionId,
+                                   TenantId = factor.TenantId,
+                                   ParameterId = factor.ParameterId,
+                                   ParameterName = parameter.ParameterName,
+                                   ConditionValue = condition.ConditionValue
+                               };
 
-                          join condition in _uow.ConditionRepository.Query()
-                          on factor.ConditionId equals condition.ConditionId
-
-                          join entity in _uow.EntityRepository.Query()
-                          on factor.EntityId equals entity.EntityId into entityGroup
-                          from entity in entityGroup.DefaultIfEmpty() // LEFT JOIN
-
-                          where factor.EntityId == entityId && parameter.EntityId == entityId
-                          select new FactorModelDescription
-                          {
-                              FactorId = factor.FactorId,
-                              FactorName = factor.FactorName,
-                              Note = factor.Note,
-                              Value1 = factor.Value1,
-                              Value2 = factor.Value2,
-                              ConditionId = factor.ConditionId,
-                              EntityId = factor.EntityId,
-                              EntityName = entity != null ? entity.EntityName : null,
-                              ParameterId = factor.ParameterId,
-                              ParameterName = parameter.ParameterName,
-                              ConditionValue = condition.ConditionValue
-                          };
-
-            // If selectedFactorIds is not null and contains items, filter by IDs
-            if (selectedFactorIds != null && selectedFactorIds.Count > 0)
+            // Apply standardized Export logic: Selected -> Filtered -> All
+            if (request.HasSelection)
             {
-                // Filters factors by selected IDs
-                factors = factors.Where(query => selectedFactorIds.Contains(query.FactorId));
+                factorsQuery = factorsQuery.Where(q => request.SelectedIds!.Contains(q.FactorId));
+            }
+            else if (!string.IsNullOrWhiteSpace(request.SearchTerm))
+            {
+                string search = request.SearchTerm.ToLower();
+                factorsQuery = factorsQuery.Where(q =>
+                    (q.FactorName != null && q.FactorName.Contains(search)) ||
+                    (q.ParameterName != null && q.ParameterName.Contains(search)) ||
+                    (q.ConditionValue != null && q.ConditionValue.Contains(search)) ||
+                    (q.Note != null && q.Note.Contains(search)) ||
+                    (q.Value1 != null && q.Value1.Contains(search)) ||
+                    (q.Value2 != null && q.Value2.Contains(search))
+                );
             }
 
             // Executes the query and retrieves results as list
-            var entities = await factors.ToListAsync();
+            var entities = await factorsQuery.ToListAsync();
 
             // Maps the entities to FactorModelDescription objects
-            var models = _mapper.Map<List<FactorModelDescription>>(factors);
+            var models = _mapper.Map<List<FactorModelDescription>>(entities);
 
-            // Sets the Excel package license context
-            ExcelPackage.LicenseContext = LicenseContext.NonCommercial;
-            // Creates a new Excel package
-            using var package = new ExcelPackage();
-            // Adds a new worksheet named "Factor"
-            var worksheet = package.Workbook.Worksheets.Add("Factor");
-
-            // Gets all properties of FactorModelDescription type
-            var properties = typeof(FactorModelDescription).GetProperties();
-            // Sets column headers using property names
-            for (int col = 0; col < properties.Length; col++)
-            {
-                worksheet.Cells[1, col + 1].Value = properties[col].Name;
-            }
-
-            // Populates worksheet with data from models
-            for (int row = 0; row < models.Count; row++)
-            {
-                for (int col = 0; col < properties.Length; col++)
-                {
-                    worksheet.Cells[row + 2, col + 1].Value = properties[col].GetValue(models[row]);
-                }
-            }
-
-            // Auto-fits columns to content
-            worksheet.Cells.AutoFitColumns();
-
-            // Creates a memory stream to hold the Excel file
-            var memoryStream = new MemoryStream();
-            // Saves the package to the memory stream
-            package.SaveAs(memoryStream);
-            // Resets the stream position to beginning
-            memoryStream.Position = 0;
-
-            // Returns the memory stream containing the Excel file
-            return memoryStream;
+            return await _exportService.ExportToExcel(models, "Factor", ["EntityName"]);
         }
 
         /// <summary>
@@ -255,11 +235,11 @@ namespace EligibilityPlatform.Application.Services
         /// Reads the data from the uploaded CSV file, maps each record to a Factor entity, and adds them to the database.
         /// Commits the changes asynchronously.
         /// </summary>
-        /// <param name="entityId">The entity ID to associate with imported factors.</param>
+        /// <param name="tenantId">The entity ID to associate with imported factors.</param>
         /// <param name="fileStream">The file stream containing the CSV data to be imported.</param>
         /// <returns>A Task that represents the asynchronous operation.</returns>
         /// <exception cref="Exception">Thrown when an error occurs during the import process.</exception>
-        public async Task ImportEntities(int entityId, Stream fileStream)
+        public async Task ImportEntities(int tenantId, Stream fileStream)
         {
             // Creates a stream reader to read the file stream
             using var reader = new StreamReader(fileStream);
@@ -276,7 +256,7 @@ namespace EligibilityPlatform.Application.Services
                 // Resets the FactorId to 0 for new entities
                 entity.FactorId = 0;
                 // Sets the entity ID
-                entity.EntityId = entityId;
+                entity.TenantId = tenantId;
                 // Adds the entity to the repository
                 _uow.FactorRepository.Add(entity);
             }
@@ -290,17 +270,17 @@ namespace EligibilityPlatform.Application.Services
         /// Iterates over the provided list of factor IDs, retrieves each factor record, and removes it from the database.
         /// Commits the changes asynchronously.
         /// </summary>
-        /// <param name="entityId">The entity ID associated with the factors.</param>
+        /// <param name="tenantId">The entity ID associated with the factors.</param>
         /// <param name="ids">A list of factor IDs to be removed.</param>
         /// <returns>A Task that represents the asynchronous operation.</returns>
         /// <exception cref="Exception">Thrown when an error occurs during the removal process.</exception>
-        public async Task RemoveMultiple(int entityId, List<int> ids)
+        public async Task RemoveMultiple(int tenantId, List<int> ids)
         {
             // Iterates through each ID in the list
             foreach (var id in ids)
             {
                 // Retrieves the factor by ID and entity ID
-                var item = _uow.FactorRepository.Query().First(f => f.FactorId == id && f.EntityId == entityId);
+                var item = _uow.FactorRepository.Query().First(f => f.FactorId == id && f.TenantId == tenantId);
                 // Checks if the item exists
                 if (item != null)
                 {
@@ -316,15 +296,15 @@ namespace EligibilityPlatform.Application.Services
         /// Retrieves a list of values based on the provided parameter ID.
         /// Queries the database to find factors associated with the given parameter ID and returns the concatenated values of `Value1` and `Value2`.
         /// </summary>
-        /// <param name="entityId">The entity ID to filter factors.</param>
+        /// <param name="tenantId">The entity ID to filter factors.</param>
         /// <param name="parameterId">The ID of the parameter used to filter the factors.</param>
         /// <returns>A list of concatenated values of `Value1` and `Value2` for the matching factors.</returns>
         /// <exception cref="Exception">Thrown when an error occurs during the data retrieval process.</exception>
-        public List<string> GetValueByParams(int entityId, int parameterId)
+        public List<string> GetValueByParams(int tenantId, int parameterId)
         {
             // Queries factors by entity ID and parameter ID
             var values = _uow.FactorRepository.Query()
-                                     .Where(f => f.EntityId == entityId && f.ParameterId == parameterId)
+                                     .Where(f => f.TenantId == tenantId && f.ParameterId == parameterId)
                                      // Concatenates Value1 and Value2 with separator
                                      .Select(f =>
                                          (f.Value1 ?? string.Empty) +
@@ -340,16 +320,16 @@ namespace EligibilityPlatform.Application.Services
         /// Retrieves a list of factor records based on the provided condition ID.
         /// Queries the database to find all factors that match the given condition ID and maps them to a list of FactorModel.
         /// </summary>
-        /// <param name="entityId">The entity ID to filter factors.</param>
+        /// <param name="tenantId">The entity ID to filter factors.</param>
         /// <param name="conditionId">The ID of the condition used to filter the factors.</param>
         /// <returns>A list of FactorModel representing the factors that match the given condition ID.</returns>
         /// <exception cref="Exception">Thrown when an error occurs during the data retrieval process.</exception>
-        public List<FactorModel> GetFactorByCondition(int entityId, int conditionId)
+        public List<FactorModel> GetFactorByCondition(int tenantId, int conditionId)
         {
             // Queries factors by entity ID and condition ID
             var factors = _uow.FactorRepository
                      .Query()
-                     .Where(factor => factor.EntityId == entityId && factor.ConditionId == conditionId)
+                     .Where(factor => factor.TenantId == tenantId && factor.ConditionId == conditionId)
                      // Converts results to list
                      .ToList();
             // Maps factors to FactorModel objects
@@ -360,14 +340,14 @@ namespace EligibilityPlatform.Application.Services
         /// Retrieves a list of factor records based on the provided parameter ID.
         /// Queries the database to find all factors that match the given parameter ID and maps them to a list of FactorModel.
         /// </summary>
-        /// <param name="entityId">The entity ID to filter factors.</param>
+        /// <param name="tenantId">The entity ID to filter factors.</param>
         /// <param name="parameterId">The ID of the parameter used to filter the factors.</param>
         /// <returns>A list of FactorModel representing the factors that match the given parameter ID.</returns>
         /// <exception cref="Exception">Thrown when an error occurs during the data retrieval process.</exception>
-        public List<FactorModel> GetFactorByparameter(int entityId, int parameterId)
+        public List<FactorModel> GetFactorByparameter(int tenantId, int parameterId)
         {
             // Queries factors by entity ID and parameter ID
-            var factors = _uow.FactorRepository.Query().Where(factor => factor.EntityId == entityId && factor.ParameterId == parameterId).ToList();
+            var factors = _uow.FactorRepository.Query().Where(factor => factor.TenantId == tenantId && factor.ParameterId == parameterId).ToList();
             // Maps factors to FactorModel objects
             return _mapper.Map<List<FactorModel>>(factors);
         }
@@ -377,12 +357,12 @@ namespace EligibilityPlatform.Application.Services
         /// Reads data from the uploaded Excel file, checks for required fields, skips invalid records, and maps valid records to factor entities.
         /// Adds non-duplicate records to the database and commits the changes asynchronously.
         /// </summary>
-        /// <param name="entityId">The entity ID to associate with imported factors.</param>
+        /// <param name="tenantId">The entity ID to associate with imported factors.</param>
         /// <param name="fileStream">The file stream containing the Excel data to be imported.</param>
         /// <param name="createdBy">The user who is performing the import operation.</param>
         /// <returns>A Task that represents the asynchronous operation, with a string message describing the result of the import process.</returns>
         /// <exception cref="Exception">Thrown when an error occurs during the import process.</exception>
-        public async Task<string> ImportFactor(int entityId, Stream fileStream, string createdBy)
+        public async Task<string> ImportFactor(int tenantId, Stream fileStream, string createdBy)
         {
             // Sets the Excel package license context
             ExcelPackage.LicenseContext = LicenseContext.NonCommercial;
@@ -403,15 +383,15 @@ namespace EligibilityPlatform.Application.Services
             // Result message string
             var resultMessage = "";
             string[] requiredHeaders =
-       [
-            "factorName*",
-            "parameter*",
-            "parameterId*",
-            "condition*",
-            "conditionId*",
-            "value1*",
-            "value2"
-       ];
+               [
+                    "factorName*",
+                    "parameter*",
+                    "parameterId*",
+                    "condition*",
+                    "conditionId*",
+                    "value1*",
+                    "value2"
+               ];
 
             // Read header row
             var excelHeaders = new List<string>();
@@ -491,7 +471,7 @@ namespace EligibilityPlatform.Application.Services
                 foreach (var model in models)
                 {
                     // Checks if a factor with the same properties already exists
-                    var existingEntity = await _uow.FactorRepository.Query().AnyAsync(p => p.EntityId == entityId && p.FactorName == model.FactorName && p.ParameterId == model.ParameterId && p.ConditionId == model.ConditionId && p.ConditionId == model.ConditionId && p.Value1 == model.Value1);
+                    var existingEntity = await _uow.FactorRepository.Query().AnyAsync(p => p.TenantId == tenantId && p.FactorName == model.FactorName && p.ParameterId == model.ParameterId && p.ConditionId == model.ConditionId && p.ConditionId == model.ConditionId && p.Value1 == model.Value1);
                     if (existingEntity)
                     {
                         // Increments duplicated records counter
@@ -500,7 +480,7 @@ namespace EligibilityPlatform.Application.Services
                         continue;
                     }
                     // Sets the entity ID
-                    model.EntityId = entityId;
+                    model.TenantId = tenantId;
                     // Sets the update timestamp to current UTC time
                     // Sets the creation timestamp to current UTC time
                     model.CreatedByDateTime = DateTime.UtcNow;
@@ -516,24 +496,15 @@ namespace EligibilityPlatform.Application.Services
                 // Commits the changes to the database
                 await _uow.CompleteAsync();
 
-                // Builds result message based on operation outcomes
-                if (insertedRecordsCount > 0)
-                {
-                    resultMessage = $"{insertedRecordsCount} Factor Inserted Successfully.";
-                }
-                if (skippedRecordsCount > 0)
-                {
-                    resultMessage += $" {skippedRecordsCount} records were not inserted because of missing required field.";
-                }
-                if (dublicatedRecordsCount > 0)
-                {
-                    resultMessage += $" {dublicatedRecordsCount} record already exists.";
-                }
+                // Final combined message
+                resultMessage = $"{insertedRecordsCount} {GlobalcConstants.Created} " +
+                               $"{dublicatedRecordsCount} duplicates skipped, " +
+                               $"{skippedRecordsCount} invalid rows skipped.";
             }
             catch (Exception ex)
             {
                 // Handles any exceptions during import
-                resultMessage = "Error On Factors Page = " + ex.Message;
+                resultMessage = $"{GlobalcConstants.GeneralError} Error: {ex.Message}";
             }
             // Returns the result message
             return resultMessage;
@@ -585,14 +556,14 @@ namespace EligibilityPlatform.Application.Services
         /// </summary>
         /// <returns>A Task representing the asynchronous operation, with the Excel file as a byte array.</returns>
         /// <exception cref="Exception">Thrown when an error occurs during template generation.</exception>
-        public async Task<byte[]> DownloadTemplate(int entityId)
+        public async Task<byte[]> DownloadTemplate(int tenantId)
         {
             // Retrieves all parameters for the specified entity
-            List<ParameterListModel> parameterList = _parameterService.GetAll(entityId);
+            List<ParameterListModel> parameterList = await _parameterService.GetAll(tenantId);
             // Retrieves all conditions
             List<ConditionModel> conditionsList = _conditionService.GetAll();
             // Retrieves all managed lists for the specified entity
-            List<ManagedListGetModel> managedList = _managedListService.GetAll(entityId);
+            List<ManagedListGetModel> managedList = await _managedListService.GetAll(tenantId);
 
             // Sanitizes parameter names for Excel range compatibility
             parameterList.ForEach(dataType => dataType.ParameterName = SanitizeRangeName(dataType.ParameterName ?? ""));
@@ -622,7 +593,7 @@ namespace EligibilityPlatform.Application.Services
             // Adds reference column headers for internal data mapping
             sheet.Cells[1, 11].Value = "ParameterName";
             sheet.Cells[1, 12].Value = "ParameterId";
-            sheet.Cells[1, 13].Value = "EntityId";
+            //sheet.Cells[1, 13].Value = "TenantId";
             sheet.Cells[1, 14].Value = "ConditionValue";
             sheet.Cells[1, 15].Value = "ConditionId";
             sheet.Cells[1, 17].Value = "ListName";
@@ -630,7 +601,7 @@ namespace EligibilityPlatform.Application.Services
             // Populates reference columns with respective data
             PopulateColumn(sheet, [.. parameterList.Select(d => d.ParameterName ?? "")], 11);
             PopulateColumn(sheet, [.. parameterList.Select(d => d.ParameterId.ToString())], 12);
-            PopulateColumn(sheet, [.. parameterList.Select(d => d.EntityId.ToString() ?? "")], 13);
+            //PopulateColumn(sheet, [.. parameterList.Select(d => d.TenantId.ToString() ?? "")], 13);
             PopulateColumn(sheet, [.. conditionsList.Select(c => c.ConditionValue ?? "")], 14);
             PopulateColumn(sheet, [.. conditionsList.Select(c => c.ConditionId.ToString())], 15);
             PopulateColumn(sheet, [.. managedList.Select(c => c.ListName ?? "".ToString())], 17);

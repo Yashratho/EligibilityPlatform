@@ -1,10 +1,12 @@
-﻿using AutoMapper;
-using EligibilityPlatform.Application.Services.Inteface;
-using EligibilityPlatform.Application.UnitOfWork;
-using EligibilityPlatform.Domain.Entities;
-using EligibilityPlatform.Domain.Models;
+﻿using MapsterMapper;
+using MEligibilityPlatform.Application.Extensions;
+using MEligibilityPlatform.Application.Services.Interface;
+using MEligibilityPlatform.Application.UnitOfWork;
+using MEligibilityPlatform.Domain.Entities;
+using MEligibilityPlatform.Domain.Models;
+using Microsoft.EntityFrameworkCore;
 
-namespace EligibilityPlatform.Application.Services
+namespace MEligibilityPlatform.Application.Services
 {
     /// <summary>
     /// Provides services for mapping API parameters.
@@ -45,10 +47,10 @@ namespace EligibilityPlatform.Application.Services
         /// Retrieves all API parameter mappings from the database.
         /// </summary>
         /// <returns>A list of API parameter mappings.</returns>
-        public List<ApiParameterListMapModel> GetAll()
+        public List<ApiParameterListMapModel> GetAll(int tenantId)
         {
             // Retrieves all entities from the repository
-            var result = _uow.ApiParameterMapsRepository.GetAll();
+            var result = _uow.ApiParameterMapsRepository.GetAllByTenantId(tenantId);
             // Maps entities to list models using AutoMapper
             return _mapper.Map<List<ApiParameterListMapModel>>(result);
         }
@@ -58,10 +60,10 @@ namespace EligibilityPlatform.Application.Services
         /// </summary>
         /// <param name="id">The unique identifier of the API parameter mapping.</param>
         /// <returns>The API parameter mapping if found, otherwise null.</returns>
-        public ApiParameterListMapModel GetById(int id)
+        public ApiParameterListMapModel GetById(int id, int tenantId)
         {
             // Retrieves entity by ID from the repository
-            var result = _uow.ApiParameterMapsRepository.GetById(id);
+            var result = _uow.ApiParameterMapsRepository.Query().Where(a => a.Id == id && a.TenantId == tenantId);
             // Maps entity to list model using AutoMapper
             return _mapper.Map<ApiParameterListMapModel>(result);
         }
@@ -82,27 +84,21 @@ namespace EligibilityPlatform.Application.Services
         }
         public List<ApiParameterMapName> GetMappingsByApiId(int apiId)
         {
-            var apiParameters = _uow.ApiParametersRepository
-                                    .GetAll()
-                                    .Where(p => p.ApiId == apiId)
-                                    .ToList();
-
-            var parameters = _uow.ParameterRepository.GetAll().ToList();
-
+            // Optimized query using ApiId column directly instead of joining through ApiParameters
+            // Include navigation properties to avoid null reference exceptions
             var mappings = _uow.ApiParameterMapsRepository
-                               .GetAll()
-                               .Where(m => apiParameters.Any(p => p.ApiParamterId == m.ApiParameterId))
+                               .Query()
+                               .Include(m => m.ApiParameter)
+                               .Include(m => m.Parameter)
+                               .Where(m => m.ApiId == apiId)
                                .Select(m => new ApiParameterMapName
                                {
                                    Id = m.Id,
+                                   ApiId = m.ApiId,
                                    ApiParameterId = m.ApiParameterId,
                                    ParameterId = m.ParameterId,
-                                   ApiParameterName = apiParameters
-                                                      .FirstOrDefault(p => p.ApiParamterId == m.ApiParameterId)
-                                                      ?.ParameterName,
-                                   ParameterName = parameters
-                                                   .FirstOrDefault(p => p.ParameterId == m.ParameterId)
-                                                   ?.ParameterName
+                                   ApiParameterName = m.ApiParameter.ParameterName,
+                                   ParameterName = m.Parameter.ParameterName
                                })
                                .ToList();
 
@@ -122,6 +118,7 @@ namespace EligibilityPlatform.Application.Services
             var entity = _mapper.Map<ApiParameterMap>(apiResponce);
             entity.ApiParameterId = model.ApiParameterId;
             entity.ParameterId = model.ParameterId;
+            entity.ApiId = model.ApiId;
 
             // Updates the last modification date to current time
             entity.LastModificationDate = DateTime.Now;

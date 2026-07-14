@@ -1,28 +1,31 @@
-﻿using System.Security.Claims;
-using System.Text;
+using System.Security.Claims;
 using System.Threading.RateLimiting;
-using EligibilityPlatform;
-using EligibilityPlatform.Application.Middleware;
-using EligibilityPlatform.Application.Repository;
-using EligibilityPlatform.Application.Services;
-using EligibilityPlatform.Application.Services.Inteface;
-using EligibilityPlatform.Application.UnitOfWork;
-using EligibilityPlatform.Domain.Models;
-using EligibilityPlatform.Infrastructure.Context;
-using EligibilityPlatform.Infrastructure.Middleware;
-using EligibilityPlatform.Infrastructure.Repository;
-using EligibilityPlatform.Infrastructure.UnitOfWork;
-using EligibilityPlatform.Services;
+using Mapster;
+using MapsterMapper;
+using MEligibilityPlatform;
+using MEligibilityPlatform.Application.Constants;
+using MEligibilityPlatform.Application.Repository;
+using MEligibilityPlatform.Application.Services;
+using MEligibilityPlatform.Application.Services.Interface;
+using MEligibilityPlatform.Application.UnitOfWork;
+using MEligibilityPlatform.Authorization;
+using MEligibilityPlatform.Converters;
+using MEligibilityPlatform.Domain.Models;
+using MEligibilityPlatform.Infrastructure.Context;
+using MEligibilityPlatform.Infrastructure.Repository;
+using MEligibilityPlatform.Infrastructure.UnitOfWork;
+using MEligibilityPlatform.Middleware;
+using MEligibilityPlatform.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc.Authorization;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using Serilog;
-using AuthenticationService = EligibilityPlatform.Application.Services.AuthenticationService;
-using IAuthenticationService = EligibilityPlatform.Application.Services.Inteface.IAuthenticationService;
+using AuthenticationService = MEligibilityPlatform.Application.Services.AuthenticationService;
+using IAuthenticationService = MEligibilityPlatform.Application.Services.Interface.IAuthenticationService;
 
-Log.Information("Starting 3M Eligibility Platform API application.");
+//Log.Information("Starting 3M Eligibility Platform API application.");
 
 Serilog.Debugging.SelfLog.Enable(msg => Console.Error.WriteLine(msg));
 
@@ -48,15 +51,19 @@ builder.Services.AddCors(options =>
 
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<AuditInterceptor>();
+var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
+
+var sqlServerVersion = ServerVersion.AutoDetect(connectionString);
 
 builder.Services.AddDbContext<EligibilityDbContext>((sp, options) =>
 {
+
     options.UseMySql(
-        builder.Configuration.GetConnectionString("DefaultConnection"),
-        ServerVersion.AutoDetect(builder.Configuration.GetConnectionString("DefaultConnection")),
+        connectionString,
+        sqlServerVersion,
         mySqlOptions =>
         {
-            mySqlOptions.CommandTimeout(600); // 10 minutes
+            mySqlOptions.CommandTimeout(30);
         });
 
     if (builder.Environment.IsDevelopment())
@@ -64,10 +71,14 @@ builder.Services.AddDbContext<EligibilityDbContext>((sp, options) =>
 
     options.AddInterceptors(sp.GetRequiredService<AuditInterceptor>());
 });
- 
+
 builder.Services.AddControllers(options =>
 {
     options.Filters.Add(new AuthorizeFilter());
+})
+.AddJsonOptions(options =>
+{
+    options.JsonSerializerOptions.Converters.Add(new UtcDateTimeConverter());
 });
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
 builder.Services.AddOpenApi();
@@ -82,7 +93,7 @@ builder.Services.AddScoped<ICityService, CityService>();
 builder.Services.AddScoped<IAuditService, AuditService>();
 builder.Services.AddScoped<IConditionService, ConditionService>();
 builder.Services.AddScoped<ICountryService, CountryService>();
-builder.Services.AddScoped<IEntityService, EntityService>();
+//builder.Services.AddScoped<IEntityService, EntityService>();
 builder.Services.AddScoped<IBulkImportService, BulkImportService>();
 builder.Services.AddScoped<IParameterService, ParameterService>();
 builder.Services.AddScoped<ICurrencyService, CurrencyService>();
@@ -104,11 +115,11 @@ builder.Services.AddScoped<IPcardService, PcardService>();
 builder.Services.AddScoped<IProductService, ProductService>();
 builder.Services.AddScoped<IProductParamservice, ProductParamService>();
 builder.Services.AddScoped<IUserService, UserService>();
-builder.Services.AddScoped<ISecurityGroupService, SecurityGroupService>();
-builder.Services.AddScoped<IUserGroupService, UserGroupService>();
+builder.Services.AddScoped<ISecurityRoleService, SecurityRoleService>();
+builder.Services.AddScoped<IUserRoleService, UserRoleService>();
 builder.Services.AddScoped<IScreenService, ScreenService>();
-builder.Services.AddScoped<IRoleService, RoleService>();
-builder.Services.AddScoped<IGroupRoleService, GroupRoleService>();
+builder.Services.AddScoped<IPermissionService, PermissionService>();
+builder.Services.AddScoped<IRolePermissionService, RolePermissionService>();
 builder.Services.AddScoped<IUserStatusService, UserStatusService>();
 builder.Services.AddScoped<IEmailService, EmailService>();
 builder.Services.AddScoped<ITokenService, TokenService>();
@@ -132,6 +143,7 @@ builder.Services.AddScoped<IApiParameterMapservice, ApiParameterMapservice>();
 builder.Services.AddScoped<IAuthenticationService, AuthenticationService>();
 builder.Services.AddScoped<IApiClientService, ApiClientService>();
 builder.Services.AddScoped<IEligibleProductsService, EligibleProductsService>();
+builder.Services.AddScoped<IParameterBindingService, ParameterBindingService>();
 builder.Services.AddScoped<IProductCapService, ProductCapService>();
 builder.Services.AddScoped<IEvaluationHistoryService, EvaluationHistoryService>();
 builder.Services.AddScoped<IDashboardService, DashboardService>();
@@ -140,7 +152,12 @@ builder.Services.AddScoped<IProductCapAmountService, ProductCapAmountService>();
 builder.Services.AddScoped<ILogService, LogService>();
 builder.Services.AddScoped<INodeApiRepository, NodeApiRepository>();
 builder.Services.AddScoped<ILdapService, LdapService>();
+builder.Services.AddScoped<IAuthorizationHandler, PermissionAuthorizationHandler>();
+builder.Services.AddScoped<ITenantOnboardingService, TenantOnboardingService>();
+
 //builder.Services.AddScoped<IDynamicApiService, DynamicApiService>();
+builder.Services.AddScoped<IExportService, ExportService>();
+builder.Services.AddScoped<IDriveService, DriveService>();
 
 // Also register other repositories if needed
 builder.Services.AddScoped<INodeModelRepository, NodeRepository>();
@@ -165,6 +182,17 @@ builder.Services.AddSession(options =>
     options.Cookie.HttpOnly = true;
     options.Cookie.IsEssential = true;
 });
+builder.Services.AddAuthorization(options =>
+{
+    foreach (var permission in Permissions.GetRegisteredPermissions())
+    {
+        options.AddPolicy(permission, policy =>
+        {
+            policy.Requirements.Add(
+                new PermissionRequirement(permission));
+        });
+    }
+});
 
 builder.Services.AddSwaggerGen(swagger =>
 {
@@ -174,7 +202,26 @@ builder.Services.AddSwaggerGen(swagger =>
         Title = "3MEligibility Platform API",
     });
 });
+builder.Services.AddHttpClient("MIdentityAPI", (sp, client) =>
+{
+    var config = sp.GetRequiredService<IConfiguration>();
+    var baseUrl = config["MIdentityAPI:BaseURL"];
 
+    if (string.IsNullOrEmpty(baseUrl))
+        throw new InvalidOperationException("MIdentityAPI BaseURL is not configured.");
+
+    client.BaseAddress = new Uri(baseUrl);
+});
+builder.Services.AddHttpClient("MDrive", (sp, client) =>
+{
+    var config = sp.GetRequiredService<IConfiguration>();
+    var baseUrl = config["MDrive:BaseURL"];
+
+    if (string.IsNullOrEmpty(baseUrl))
+        throw new InvalidOperationException("MDrive BaseURL is not configured.");
+
+    client.BaseAddress = new Uri(baseUrl);
+});
 
 builder.Services.AddSwaggerGen(c =>
 {
@@ -222,8 +269,13 @@ builder.Services.AddSwaggerGen(c =>
         }
     });
 });
+MapsterConfig.Register();
 
-builder.Services.AddAutoMapper(typeof(AutoMapperProfile));
+builder.Services.AddSingleton(TypeAdapterConfig.GlobalSettings);
+
+builder.Services.AddScoped<IMapper, ServiceMapper>();
+
+
 var rateLimitSection = builder.Configuration.GetSection("RateLimit");
 int GetInt(string key, int defaultValue)
 {
@@ -240,7 +292,6 @@ builder.Services.AddRateLimiter(options =>
         {
             return RateLimitPartition.GetNoLimiter(string.Empty); // no rate limit
         }
-        // CRITICAL: Combine IP + UserID for tracking (prevents VPN/proxy bypass)
         var userId = httpContext.User?.FindFirst(ClaimTypes.NameIdentifier)?.Value;
         var userIdentifier = userId != null
             ? $"user-{userId}"
@@ -264,7 +315,6 @@ builder.Services.AddRateLimiter(options =>
             });
         }
 
-        // 2. PASSWORD RESET ENDPOINTS - Prevent account takeover
         if (path.StartsWithSegments("/api/user/forgotpassword") ||
             path.StartsWithSegments("/api/user/resetpassword") ||
             path.StartsWithSegments("/api/user/requestresetpassword"))
@@ -322,8 +372,13 @@ builder.Services.AddRateLimiter(options =>
     options.RejectionStatusCode = 429;
     options.OnRejected = async (context, token) =>
     {
+        context.HttpContext.Response.ContentType = "application/json";
 
-        await Task.CompletedTask;
+        await context.HttpContext.Response.WriteAsJsonAsync(new
+        {
+            isSuccess = false,
+            message = "Too many requests. Please try again later."
+        }, cancellationToken: token);
     };
 });
 
@@ -343,6 +398,7 @@ if (app.Environment.IsDevelopment())
 }
 app.UseRouting();
 
+app.UseStaticFiles();
 
 app.UseSwagger();
 app.UseSwaggerUI();
@@ -363,8 +419,9 @@ app.UseHttpsRedirection();
 //app.UsePathBase("/api");
 app.UseCors("AllowAll");
 app.UseAuthentication();
-app.UseMiddleware<RoleBasedAuthorizationMiddleware>();
+//app.UseMiddleware<UserSyncMiddleware>();
 
+//app.UseMiddleware<RoleBasedAuthorizationMiddleware>();
 app.UseAuthorization();
 app.UseRateLimiter();
 
@@ -374,7 +431,7 @@ app.MapControllers();
 //app.MapDynamicApis();
 try
 {
-    Log.Information("Starting application...");
+    //Log.Information("Starting application...");
     app.Run();
 }
 catch (Exception ex)
@@ -387,4 +444,3 @@ finally
     Log.CloseAndFlush();
 }
 
-app.Run();
